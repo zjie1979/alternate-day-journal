@@ -1,0 +1,10 @@
+{
+  "id":"./", "name":"隔日轻断食", "short_name":"隔日轻断食",
+  "lang":"zh-CN", "description":"按日交替，记录餐食、体重与感受。",
+  "start_url":"./", "scope":"./", "display":"standalone", "orientation":"portrait-primary",
+  "theme_color":"#faf9f4", "background_color":"#faf9f4",
+  "icons":[
+    {"src":"./icon-192.png","sizes":"192x192","type":"image/png"},
+    {"src":"./icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}
