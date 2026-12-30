@@ -43,6 +43,7 @@ const energy=x=>validNumber(x.grams)&&+x.grams>0&&validNumber(x.rate)?Math.round
 function portionsFor(k,i,m){
  if(m?.portions)return m.portions;
  if(m?.items)return m.items.map(portion);
+ if(isFlexMeal(k,i))return state.flexMenus?.[k]?.[i]||[];
  const kind=planFor(k).kind;
  return state.portionPlans?.[k]?.[kind]?.[i]||foodNames(k,i).map(portion);
 }
@@ -88,7 +89,11 @@ function read(){
  try{
   const s=localStorage.getItem(storage);
   if(s)state=JSON.parse(s);
-  else localStorage.setItem(storage,JSON.stringify(state));
+  // Do not relabel days recorded before this feature was installed.
+  if(!state.flexSince){
+   state.flexSince=today;
+   localStorage.setItem(storage,JSON.stringify(state));
+  }
  }catch{locked=true;say('存储暂不可用，请检查浏览器设置')}
 }
 function write(next){
@@ -107,6 +112,27 @@ function planFor(k){
  if(!p)return {kind:3,day:0};
  const offset=diff(k,p.from),base=p.kind===2?2:(p.kind+offset)%2;
  return {kind:base===1&&state.exceptions[k]?0:base,base,day:offset+1};
+}
+// Date-based cadence is anchored to the active plan, independent of completed meals.
+function flexMeal(k){
+ const p=planFor(k);
+ if(k<(state.flexSince||today)||p.kind>1||p.day%5!==0)return null;
+ return state.flexDates?.[k]??1;
+}
+function isFlexMeal(k,i){return (i===1||i===2)&&flexMeal(k)===i}
+function upcoming(k){
+ for(let j=0;j<35;j++){
+  const d=plus(k,j);
+  if(flexMeal(d)>0)return d;
+ }
+ const scheduled=state.plans.find(p=>p.from>k&&p.kind<2);
+ if(scheduled&&flexMeal(plus(scheduled.from,4))>0)return plus(scheduled.from,4);
+ return null;
+}
+function flexOptions(k){
+ const choice=flexMeal(k);
+ if(choice===null)return '';
+ return `<section class="flexOptions"><b>放纵餐</b><div role="group" aria-label="这一天的放纵餐">${[1,2,0].map(i=>`<button data-flex="${i}" aria-pressed="${choice===i}">${i?meals[i]:'跳过'}</button>`).join('')}</div></section>`;
 }
 const record=k=>state.records[k]||{meals:{}};
 const count=k=>Object.keys(record(k).meals).length;
@@ -133,16 +159,17 @@ function foodNames(k,i){
 }
 function mealRow(k,i){
  const m=record(k).meals[i],name=meals[i],future=k>today;
+ const special=isFlexMeal(k,i);
  const list=portionsFor(k,i,m);
- const summary=m?(m.food||'已记录'):list.map(x=>x.name).join(' · ')||'自选餐食';
+ const summary=m?(m.food||'已记录'):list.map(x=>x.name).join(' · ')||(special?'自选喜欢的食物':'自选餐食');
  const detail=!m&&i===3&&planFor(k).kind===0&&summary==='香蕉'?'香蕉（可换酸奶）':summary;
  const estimate=addFoods(list,list.map((_,j)=>j),'','');
  const shown=m||estimate;
  const kcal=validNumber(shown.kcal)?(m?'':'约 ')+shown.kcal+' 大卡'+(shown.missing?' *':''):m?'待补充':'';
  const time=m?.time||times[i];
- return `<div class="meal">
-  <button data-edit="${i}" class="details" aria-label="${name}详情" ><span class="dish d${i}"></span>
-  <span class="text"><b>${name} <time>${time}</time></b><small>${escapeText(detail)}</small></span>
+ return `<div class="meal${special?' flexible':''}">
+  <button data-edit="${i}" class="details" aria-label="${name}${special?'放纵餐':''}详情" ><span class="dish d${i}"></span>
+  <span class="text"><b>${name} ${special?'<em class="flexBadge">放纵餐</em>':'<time>'+time+'</time>'}</b><small>${escapeText(special?time+' · '+detail:detail)}</small></span>
   <span class="kcal ${m?'counted':''}">${kcal||icon('edit')}</span></button>
   ${future?'':`<button class="tick" data-tick="${i}" aria-pressed="${!!m}" aria-label="${name}${m?'撤销':'打卡'}"><span>${icon('check')}</span></button>`}
  </div>`;
@@ -163,6 +190,7 @@ function day(){
  <h2>${labels[p.kind]}</h2><p>${description}</p>${more}
  </section>
  <div class="heading"><h3>${future?'餐食预览':k===today?'今日摄入':md(k)+'摄入'}</h3>${future?'<span>点餐名查看分量</span>':total}</div>
+ ${flexOptions(k)}
  <section class="card food">${order.map(i=>mealRow(k,i)).join('')}</section>
  ${future?'':'<p class="mealHint">点餐名看克数、换食物 · 右侧圆圈勾选整餐</p>'}
  ${future?'':`<button class="card bodyRow" id="body"><span class="weightIcon">${icon('scale')}</span><span class="text"><b>${k===today?'今日':'当日'}感受${r.weight?' · '+escapeText(r.weight)+' 斤':''}</b><small>${escapeText(feeling||'饥饿感、进食失控感与体重')}</small></span><span>${feeling||r.weight?'编辑':'记录'}${icon('arrow')}</span></button>`}`;
@@ -192,13 +220,13 @@ function calendar(){
  const keys=Array.from({length:new Date(+month.slice(0,4),+month.slice(5),0).getDate()},(_,i)=>plus(first,i));
  const logs=keys.filter(k=>state.records[k]),weights=logs.filter(k=>record(k).weight);
  const dates=keys.map(k=>{
-  const kind=planFor(k).kind;
-  return `<button data-day="${k}" class="t${kind} ${k===today?'now':''}" aria-label="${md(k)} ${labels[kind]} ${count(k)}餐">${Number(k.slice(8))}${state.records[k]?icon('check'):''}</button>`;
+  const kind=planFor(k).kind,slot=flexMeal(k);
+  return `<button data-day="${k}" class="t${kind}${slot>0?' starDay':''} ${k===today?'now':''}" aria-label="${md(k)} ${labels[kind]} ${slot>0?meals[slot]+'放纵餐 ':''}${count(k)}餐">${Number(k.slice(8))}${state.records[k]?icon('check'):''}</button>`;
  }).join('');
  return header('打卡日历',backToday)+`<section class="card calendar">
  <div class="between"><button data-shift="-1" aria-label="上个月">${icon('arrow')}</button><b>${month.slice(0,4)} 年 ${Number(month.slice(5))} 月</b><button data-shift="1" aria-label="下个月">${icon('arrow')}</button></div>
  <div class="grid">${[...'一二三四五六日'].map(w=>'<small>'+w+'</small>').join('')}${'<i></i>'.repeat(before)}${dates}</div>
- <div class="legend"><i class="dot t0"></i>正常饮食<i class="dot t1"></i>清爽饮食<i class="dot t2"></i>无计划${icon('check')}有记录</div>
+ <div class="legend"><i class="dot t0"></i>正常饮食<i class="dot t1"></i>清爽饮食<i class="dot t2"></i>无计划${icon('check')}有记录</div><div class="starKey">✦ 放纵餐 · 点日期可调整</div>
  </section>
  <div class="heading"><h3>本月记录</h3><span>${logs.length} 天 · ${logs.reduce((n,k)=>n+count(k),0)} 餐</span></div>
  <section class="card logs">${logs.length?[...logs].reverse().map(k=>`<button data-day="${k}"><b>${md(k)}</b><small>${count(k)?count(k)+' 餐':'仅日记'}</small><span>${record(k).weight?record(k).weight+' 斤':''}${icon('arrow')}</span></button>`).join(''):'<p>本月还没有记录，点日期可以补记。</p>'}</section>
@@ -207,6 +235,7 @@ function calendar(){
 function settings(){
  const current=planFor(today),pending=state.plans.find(x=>x.from>today);
  const start=pending?.from||today,kind=pending?.kind??(current.base===1?1:0);
+ const upcomingDate=upcoming(today);
  return header('循环计划',backToday)+`<form id="settings">
  <section class="card settings">
  <label class="between">起始日期<input id="start" type="date" min="${today}" required value="${start}"></label>
@@ -216,6 +245,9 @@ function settings(){
  <button class="primary" type="submit">${current.kind===2?'恢复并保存计划':'保存计划'}</button>
  ${current.kind!==2||pending?'<button type="button" class="pause" id="pause">从今天起暂停循环</button>':''}
  </section></form>
+ <section class="card info flexInfo"><h3>每 5 天一次放纵餐</h3>
+ <p>第 5、10、15 天依次安排，默认午餐。任选一顿喜欢的饭，其他餐照常吃。次日继续原计划。</p>
+ ${upcomingDate?`<button class="chip" data-day="${upcomingDate}">下次 · ${md(upcomingDate)} ${meals[flexMeal(upcomingDate)]}　调整 ${icon('arrow')}</button>`:'<p>可在日历查看和调整。</p>'}</section>
  <section class="card info reminder"><div class="between"><h3>16:00 加餐提醒</h3><button id="remind" role="switch" aria-checked="${state.remind!==false}" aria-label="应用内加餐提醒"><i></i></button></div>
  <p>应用打开时提示，已记录加餐或晚餐就不再提示。</p>
  <button id="export" class="chip">${icon('cal')} 导出每日 16:00 日历提醒</button>
@@ -233,14 +265,15 @@ function settings(){
 }
 function preview(){
  const start=$('#start').value,kind=+$('input[name=kind]:checked').value;
- $('#preview').innerHTML=start&&start>=today?Array.from({length:4},(_,i)=>`<div class="t${(kind+i)%2}"><small>${md(plus(start,i))}</small>${(kind+i)%2?'清爽':'正常'}</div>`).join(''):'';
+ $('#preview').innerHTML=start&&start>=today?Array.from({length:5},(_,i)=>`<div class="t${(kind+i)%2}"><small>${md(plus(start,i))}</small>${(kind+i)%2?'清爽':'正常'}${i===4?' ✦':''}</div>`).join(''):'';
 }
 function setPlan(from,kind){
  const initial=!state.configured&&state.plans.length===1&&state.plans[0].from===today&&!state.records[today];
  const plans=initial?[]:state.plans.filter(p=>p.from<from);
  plans.push({from,kind});
  const exceptions=Object.fromEntries(Object.entries(state.exceptions).filter(([k])=>!initial&&k<from));
- if(write({...state,plans,exceptions,configured:true})){
+ const flexDates=Object.fromEntries(Object.entries(state.flexDates||{}).filter(([k])=>!initial&&k<from));
+ if(write({...state,plans,exceptions,flexDates,configured:true})){
   go('day');say(kind===2?'已暂停，仍可记录饮食':md(from)+'起按新计划交替');
  }
 }
@@ -263,6 +296,7 @@ function ingredient(x,j,checked){
 function foodForm(k,i,m){
  const parts=portionsFor(k,i,m);
  return `<div id="sumRibbon" aria-live="polite"></div><div class="foodScroll">
+ ${isFlexMeal(k,i)?'<p class="flexGuide">这顿自由选。可直接填整餐名称和总热量，或逐项添加食物。两种方式不要重复计算。</p>':''}
  <div class="between"><b>勾选吃过的食物</b><button type="button" id="all">全选</button></div>
  <div id="items">${parts.map((x,j)=>ingredient(x,j,m?.selected?.includes(j))).join('')}</div>
  <div class="tools"><button type="button" id="addFood">＋ 食物</button><button type="button" id="addOil">＋ 食用油</button>
@@ -285,7 +319,12 @@ function editor(k,i,m){
  function refresh(changed=true){
   if(changed)legacy=undefined;
   const data=snapshot();
-  all.hidden=!data.items.length;
+  all.parentElement.hidden=!data.items.length;
+  if(isFlexMeal(k,i)){
+   $('#amountTitle').textContent=data.selected.length?'另加热量（大卡）':'整餐热量（大卡）';
+   $('#foodTitle').textContent=data.selected.length?'其他食物':'吃了什么';
+   extra.placeholder=data.selected.length?'另计的食物':'如火锅、烤肉，热量选填';
+  }
   all.textContent=data.selected.length===data.items.length?'取消全选':'全选';
   rows().forEach((row,j)=>{
    const x=data.portions[j],v=energy(x);
@@ -373,6 +412,12 @@ function editor(k,i,m){
  if($('#menuSave'))$('#menuSave').onclick=()=>{
   const data=validated(true),kind=planFor(k).kind;
   if(!data||!form.reportValidity())return;
+  if(isFlexMeal(k,i)){
+   if(!data.items.length){$('#error').textContent='请先添加食物，或直接保存打卡。';return}
+   const flexMenus={...state.flexMenus,[k]:{...state.flexMenus?.[k],[i]:data.portions}};
+   if(write({...state,flexMenus})){sheet.close();render();say('已保存放纵餐搭配，未计入摄入')}
+   return;
+  }
   const updated=(source,list)=>({...source,[k]:{...source?.[k],[kind]:{...source?.[k]?.[kind],[i]:list}}});
   if(write({...state,swaps:updated(state.swaps,data.items),portionPlans:updated(state.portionPlans,data.portions)})){
    sheet.close();render();say('已保存搭配，未计入摄入')
@@ -383,9 +428,9 @@ function editor(k,i,m){
 }
 function previewMeal(k,i){
  const parts=portionsFor(k,i);
- sheet.innerHTML=`<div class="between"><h2 id="caption">${md(k)} · ${meals[i]}</h2><button id="close">关闭</button></div>
+ sheet.innerHTML=`<div class="between"><h2 id="caption">${md(k)} · ${meals[i]}${isFlexMeal(k,i)?'放纵餐':''}</h2><button id="close">关闭</button></div>
  ${parts.map(x=>`<div class="line">${escapeText(x.name)} · ${escapeText(x.grams)} 克<b>${energy(x)??'—'} 大卡</b></div>`).join('')||'<p>自选餐食</p>'}
- <p class="fine">以上为参考分量，当天可修改和打卡。</p>`;
+ <p class="fine">${isFlexMeal(k,i)?'当日可自选食物并记录这一餐。':'以上为参考分量，当天可修改和打卡。'}</p>`;
  $('#close').onclick=()=>sheet.close();sheet.showModal();
 }
 function edit(i){
@@ -393,14 +438,14 @@ function edit(i){
  if(k>today)return previewMeal(k,i);
  const initial=m?.time??(k===today?hhmm():times[i]);
  sheet.innerHTML=`<form id="entry">
- <div class="between"><h2 id="caption">${body?(k===today?'今日感受':'当日感受'):meals[i]+'记录'}</h2><button type="button" id="close">取消</button></div>
+ <div class="between"><h2 id="caption">${body?(k===today?'今日感受':'当日感受'):meals[i]+(isFlexMeal(k,i)?' · 放纵餐':'记录')}</h2><button type="button" id="close">取消</button></div>
  <p class="fine">${md(k)} · 周${week(k)}　${labels[planFor(k).kind]}</p>
  ${body?`${options('hunger','今天最饿时的感受',levels,r.hunger)}${options('control','今天吃东西时有停不下来的感觉吗？',['没有','有','不确定'],r.control)}
  <label class="line">体重（斤）<input name="weight" type="number" min="0.1" step="0.1" inputmode="decimal" value="${r.weight||''}" placeholder="选填"></label>
  <label>备注（选填）<textarea name="note" rows="3" placeholder="例如，下午有点饿，提前吃了晚饭" maxlength="200">${escapeText(r.note)}</textarea></label>`:
  `${foodForm(k,i,m)}<label class="line">用餐时间<input name="time" required type="time" value="${initial}"></label>
- <label class="line">另加热量（大卡）<input type="number" inputmode="numeric" min="0" max="99999" step="1" name="other" value="${escapeText(m?.other)}" placeholder="选填"></label>
- <label>其他食物<textarea name="food" rows="1" maxlength="160" placeholder="如酱料，热量填在上方">${escapeText(m?.extra??m?.food)}</textarea></label>
+ <label class="line"><span id="amountTitle">另加热量（大卡）</span><input type="number" inputmode="numeric" min="0" max="99999" step="1" name="other" value="${escapeText(m?.other)}" placeholder="选填"></label>
+ <label><span id="foodTitle">其他食物</span><textarea name="food" rows="1" maxlength="160" placeholder="如酱料，热量填在上方">${escapeText(m?.extra??m?.food)}</textarea></label>
  ${m?'<button type="button" class="remove" id="remove">撤销这餐打卡</button>':''}</div>`}
  <p id="error" role="alert"></p>
  <button class="primary" type="submit">${!body&&!m?'保存并打卡':'保存'}</button>
@@ -496,6 +541,14 @@ document.addEventListener('click',e=>{
  if(key()!==today){roll();return}
  const {day,page:target,shift,tick,edit:index}=b.dataset;
  if(target)go(target);
+ else if(b.dataset.flex!==undefined&&flexMeal(chosen)!==null){
+  const slot=Number(b.dataset.flex);
+  if(flexMeal(chosen)===slot)return;
+  const flexDates={...state.flexDates,[chosen]:slot};
+  if(write({...state,flexDates})){
+   render();say((slot?'放纵餐改到'+meals[slot]:'已跳过这次放纵餐')+'，已记餐食不变');
+  }
+ }
  else if(b.dataset.range){weekOffset=Math.max(0,weekOffset+Number(b.dataset.range));render()}
  else if(day){chosen=day;page='day';render();main.scrollTop=0}
  else if(shift){
