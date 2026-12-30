@@ -187,3 +187,45 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 #picker{display:flex;gap:6px;flex-wrap:wrap;margin:5px 0 8px}
 #picker button{font-size:14px;padding:9px 13px;border-radius:18px;background:#edf5e7;color:var(--green)}
 #picker button:last-child{background:var(--paper)}
+.heading .daySum{color:var(--green);font-size:13px}
+.daySum strong{font-size:23px;letter-spacing:-.6px}
+.mealHint,.guide{color:var(--muted);font-size:12px;line-height:1.5}
+.mealHint{text-align:center;margin-top:8px}
+.kcal{font-weight:500;color:#6b7b73}
+.kcal.counted{color:var(--green);font-weight:650}
+#entry:has(#items) .between:first-child{position:static}
+#sumRibbon{background:#e6f2e5;color:#205948;display:flex;flex-wrap:wrap;justify-content:space-between;padding:12px 13px;font-size:13px;align-items:baseline;gap:4px;border-radius:15px}
+#sumRibbon small{flex-basis:100%;line-height:1.5}
+#sumRibbon b{font-size:20px;font-variant-numeric:tabular-nums}
+.ingredient{border-top:1px solid var(--line);padding:5px 0 9px;gap:6px}
+.ingredient>label{align-self:flex-start;min-height:40px}
+.ingredient.selected output{color:var(--green)}
+.portion{flex:1;min-width:0}
+.pTop,.amount,.tools{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.pTop b{flex:1;overflow-wrap:anywhere;font-size:16px}
+.pTop output{font-size:14px;color:#566860;white-space:nowrap}
+.pTop [data-swap]{margin-left:6px;min-height:39px}
+.amount{justify-content:start;color:var(--muted);font-size:13px}
+.ingredient .grams{width:63px;padding:6px 1px;font-size:16px;min-height:36px}
+.rateEdit{flex:1;text-wrap:balance;font-size:12px;text-align:right;min-height:36px;line-height:1.5;color:#4f695d;text-decoration:underline;text-decoration-color:#c4d7cd;text-underline-offset:3px}
+.customize{margin:7px 0;padding:0 8px 5px;background:var(--paper);border-radius:13px}
+.ingredient .customize label{width:auto;display:flex;align-items:center;justify-content:space-between;font-size:13px;gap:4px}
+.ingredient .customize input{background:white;width:52%;flex:none;min-height:38px;padding:5px}
+.tools{border-top:1px solid var(--line)}
+.tools button,.tools #menuSave{min-height:42px;font-size:14px;font-weight:570;color:var(--green);width:auto;margin:0}
+.guide{margin:0 0 10px}
+#picker button{font-size:13px;padding:10px 11px}
+#entry:has(#items){display:flex;flex-direction:column;max-height:calc(90dvh - 38px)}
+#entry:has(#items)>:not(.foodScroll){flex:none}
+.foodScroll{overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;padding:0 1px}
+#entry:has(#items) #error{margin:6px 0}
+#entry:has(#items) #error:empty{margin:4px 0}
+#entry:has(#items)>p.fine{margin-bottom:7px}
+#items .ingredient,#entry input{scroll-margin-block:75px}
+@media(max-width:360px){
+ .ingredient>label{width:30px}.pTop b{font-size:14px}.pTop output{font-size:13px}
+ .amount .grams{width:50px}.rateEdit{font-size:11px}.amount{gap:4px}
+ .heading .daySum{font-size:12px}.daySum strong{font-size:19px}
+ #sumRibbon{padding:10px 8px;font-size:12px}#sumRibbon b{font-size:17px}
+ .tools #menuSave,.tools button{font-size:13px}
+}

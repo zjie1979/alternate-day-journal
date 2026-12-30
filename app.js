@@ -21,6 +21,52 @@ const alternatives=[
  ['香蕉','苹果','橙子','蓝莓','酸奶'],
  ['蔬菜','西兰花','生菜','番茄','黄瓜']
 ];
+// [example edible grams, estimated kcal per 100 g, weighing basis].
+// Health Canada nutrient tables, with local equivalents described under 计划.
+const nutrition=new Map(Object.entries({
+ 水煮蛋:[50,156,'去壳约 1 个'],鸡蛋:[50,156,'按水煮去壳约 1 个'],
+ 虾仁:[150,100,'蒸煮去壳熟重'],牛排:[120,227,'烤牛里脊熟重'],豆腐:[120,126,'北豆腐，沥水'],
+ 鸡胸肉:[120,159,'去皮烤熟'],鱼肉:[150,105,'按熟鳕鱼净肉'],
+ 全麦面包:[80,246,'成品净重'],包子:[100,250,'按普通肉包估算'],玉米:[220,94,'熟甜玉米粒，去芯'],
+ 米饭:[180,117,'熟白米饭'],土豆:[250,86,'去皮水煮熟重'],红薯:[200,89,'烤熟去皮'],燕麦:[250,57,'加水煮成粥后称重'],
+ 牛奶:[250,60,'全脂纯牛奶'],无糖酸奶:[180,63,'原味低脂'],豆浆:[250,33,'无糖豆浆'],酸奶:[180,72,'普通酸奶'],
+ 香蕉:[120,89,'去皮'],苹果:[180,52,'带皮去核'],橙子:[150,47,'去皮'],蓝莓:[100,57,'鲜果'],
+ 蔬菜:[200,35,'按水煮西兰花'],西兰花:[200,35,'水煮沥干'],生菜:[150,15,'生重'],番茄:[180,18,'生重'],黄瓜:[150,11,'去皮生重'],
+ 食用油:[5,900,'实际吃下的油量']
+}));
+function portion(name){
+ const [grams,rate]=nutrition.get(name)||[100,''];
+ return {name,grams,rate};
+}
+const validNumber=n=>n!==''&&n!=null&&Number.isFinite(+n)&&+n>=0;
+const energy=x=>validNumber(x.grams)&&+x.grams>0&&validNumber(x.rate)?Math.round(x.grams*x.rate/100):null;
+function portionsFor(k,i,m){
+ if(m?.portions)return m.portions;
+ if(m?.items)return m.items.map(portion);
+ const kind=planFor(k).kind;
+ return state.portionPlans?.[k]?.[kind]?.[i]||foodNames(k,i).map(portion);
+}
+// One rounding step per food so that visible amounts always add up.
+function addFoods(parts,selected,extra,other){
+ let sum=0,known=false,missing=0;
+ for(const j of selected){
+  const value=energy(parts[j]);
+  if(value===null)missing++;
+  else{sum+=value;known=true}
+ }
+ if(validNumber(other)){sum+=Math.round(+other);known=true}
+ else if(extra)missing++;
+ return {kcal:known?String(sum):'',missing};
+}
+function daily(k,skip){
+ let sum=0,missing=0;
+ for(const [i,m] of Object.entries(record(k).meals)){
+  if(+i===skip)continue;
+  if(validNumber(m.kcal))sum+=+m.kcal;
+  if(!validNumber(m.kcal)||m.missing)missing++;
+ }
+ return {sum,missing};
+}
 const levels=['不饿','有点饿','明显饿','非常饿'];
 const storage='alternateDayJournal.v1',paths={
  cal:'<rect x="3" y="5" width="18" height="16" rx="4"/><path d="M8 3v4m8-4v4M3 10h18m-13 5h1m5 0h1"/>',
@@ -87,24 +133,27 @@ function foodNames(k,i){
 }
 function mealRow(k,i){
  const m=record(k).meals[i],name=meals[i],future=k>today;
- const list=m?.items||foodNames(k,i);
- const summary=m?(m.food||'已记录'):list.join(' · ')||'自选餐食';
+ const list=portionsFor(k,i,m);
+ const summary=m?(m.food||'已记录'):list.map(x=>x.name).join(' · ')||'自选餐食';
  const detail=!m&&i===3&&planFor(k).kind===0&&summary==='香蕉'?'香蕉（可换酸奶）':summary;
+ const estimate=addFoods(list,list.map((_,j)=>j),'','');
+ const shown=m||estimate;
+ const kcal=validNumber(shown.kcal)?(m?'':'约 ')+shown.kcal+' 大卡'+(shown.missing?' *':''):m?'待补充':'';
  const time=m?.time||times[i];
  return `<div class="meal">
-  <button data-edit="${i}" class="details" aria-label="${name}详情" ${future?'disabled':''}><span class="dish d${i}"></span>
+  <button data-edit="${i}" class="details" aria-label="${name}详情" ><span class="dish d${i}"></span>
   <span class="text"><b>${name} <time>${time}</time></b><small>${escapeText(detail)}</small></span>
-  ${m&&m.kcal!==''?'<span class="kcal">'+escapeText(m.kcal)+' 千卡</span>':future?'':icon('edit')}</button>
+  <span class="kcal ${m?'counted':''}">${kcal||icon('edit')}</span></button>
   ${future?'':`<button class="tick" data-tick="${i}" aria-pressed="${!!m}" aria-label="${name}${m?'撤销':'打卡'}"><span>${icon('check')}</span></button>`}
  </div>`;
 }
 function day(){
  const k=chosen,r=record(k),p=planFor(k),next=planFor(plus(k,1)),future=k>today;
- const entries=Object.values(r.meals),filled=entries.filter(m=>m.kcal!==''),sum=filled.reduce((n,e)=>n+Number(e.kcal),0);
+ const {sum,missing}=daily(k);
  const tag=p.kind===2?'已暂停循环':p.kind===3?'计划之外':'第 '+p.day+' 天';
  const more=p.base===1?'<button class="adjust" id="exception">'+(p.kind?'改为正常饮食':'恢复原计划')+'</button>':
   '<button class="adjust" data-page="plan">调整计划 '+icon('arrow')+'</button>';
- const total=filled.length?'已填 '+sum+' 千卡'+(entries.length>filled.length?' · '+(entries.length-filled.length)+' 餐未填':''):entries.length?'已记录 '+entries.length+' 餐':'点餐名换食物，点圆圈打卡';
+ const total=`<span class="daySum" aria-live="polite">${missing?'已计':'约'} <strong>${sum}</strong> 大卡${missing?' · '+missing+' 餐待补':''}</span>`;
  const description=next.kind===3?'计划从 '+md(state.plans[0].from)+' 开始':(k===today?'明天':'次日')+' · '+labels[next.kind];
  const feeling=[r.hunger,r.control?'失控感 · '+r.control:'',r.note].filter(Boolean).join('　');
  return header('隔日轻断食',k===today?'<button class="chip" data-page="month">'+icon('cal')+md(k)+'</button>':backToday)+weekBar()+
@@ -113,8 +162,9 @@ function day(){
  <div class="eyebrow">${icon('rotate')} ${tag}</div>
  <h2>${labels[p.kind]}</h2><p>${description}</p>${more}
  </section>
- <div class="heading"><h3>${future?'餐食预览':k===today?'今日饮食':md(k)+'饮食'}</h3><span>${future?'当天可打卡':total}</span></div>
+ <div class="heading"><h3>${future?'餐食预览':k===today?'今日摄入':md(k)+'摄入'}</h3>${future?'<span>点餐名查看分量</span>':total}</div>
  <section class="card food">${order.map(i=>mealRow(k,i)).join('')}</section>
+ ${future?'':'<p class="mealHint">点餐名看克数、换食物 · 右侧圆圈勾选整餐</p>'}
  ${future?'':`<button class="card bodyRow" id="body"><span class="weightIcon">${icon('scale')}</span><span class="text"><b>${k===today?'今日':'当日'}感受${r.weight?' · '+escapeText(r.weight)+' 斤':''}</b><small>${escapeText(feeling||'饥饿感、进食失控感与体重')}</small></span><span>${feeling||r.weight?'编辑':'记录'}${icon('arrow')}</span></button>`}`;
 }
 function weekly(){
@@ -170,6 +220,12 @@ function settings(){
  <p>应用打开时提示，已记录加餐或晚餐就不再提示。</p>
  <button id="export" class="chip">${icon('cal')} 导出每日 16:00 日历提醒</button>
  <p>锁屏提醒需将文件添加到 iPhone 日历一次，并允许日历通知。日历会每天独立提醒，取消请在日历中删除重复日程。</p></section>
+ <section class="card info"><h3>热量怎么算</h3><p>每项按实际克数 × 每 100 克大卡 ÷ 100，四舍五入到整数后相加。仅计勾选项和另填的热量。带 * 表示有漏项。</p>
+ <p>分量仅作记录示例，可按实际调整。食物以可食部分称重，油、酱料另计。包装标注千焦时，除以 4.184 换成大卡。</p>
+ <p>通用蔬菜按水煮西兰花、鱼肉按熟鳕鱼、包子按普通肉包约 250 大卡 / 100 克估算。品牌和做法不同，可点食物下方的每百克热量修改。</p>
+ <a href="https://www.canada.ca/en/health-canada/services/food-nutrition/healthy-eating/nutrient-data/nutrient-value-some-common-foods-2008.html" target="_blank" rel="noopener noreferrer">加拿大卫生部食物营养表 ↗</a>　
+ <a href="https://www.zhangye.gov.cn/wjw/ztzl/jkxj/202308/t20230811_1092724.html" target="_blank" rel="noopener noreferrer">米饭与能量换算 ↗</a>　
+ <a href="https://www.nhc.gov.cn/ewebeditor/uploadfile/2018/06/20180613135700290.pdf#page=12" target="_blank" rel="noopener noreferrer">常用食物成分表 ↗</a></section>
  <section class="card info"><h3>使用提示</h3><p>两天交替，三餐照常吃。清爽日也有主食、蛋白质和蔬菜。饿了可以加餐，不需要硬扛。</p>
  <p>如有头晕、乏力或强烈饥饿感，请暂停并正常进食。未成年人、孕哺期及有进食障碍史的人群不宜自行尝试。糖尿病患者或正在用药者请先咨询医生。</p>
  <a target="_blank" rel="noopener noreferrer" href="https://www.mayoclinic.org/healthy-lifestyle/nutrition-and-healthy-eating/expert-answers/intermittent-fasting/faq-20441303">查看梅奥诊所的说明 ↗</a></section>
@@ -192,18 +248,149 @@ const hhmm=()=>{const d=new Date();return pad(d.getHours())+':'+pad(d.getMinutes
 function options(name,title,list,current){
  return `<fieldset class="mood"><legend>${title}</legend><div class="choices">${list.map(x=>`<label><input type="radio" name="${name}" value="${x}" ${current===x?'checked':''}><span>${x}</span></label>`).join('')}</div></fieldset>`;
 }
+function ingredient(x,j,checked){
+ const name=escapeText(x.name);
+ return `<div class="ingredient">
+ <label><input type="checkbox" aria-label="已吃${name}" ${checked?'checked':''}><span>${icon('check')}</span></label>
+ <div class="portion">
+ <div class="pTop"><b>${name}</b><output></output><button type="button" data-swap="${j}">替换</button></div>
+ <div class="amount"><input type="number" inputmode="decimal" class="grams" aria-label="${name}克数" min="0.1" max="99999" step="any" value="${escapeText(x.grams)}"> 克
+ <button type="button" class="rateEdit" aria-expanded="false"></button></div>
+ <div class="customize" hidden><label>食物名称<input type="text" maxlength="30" value="${name}"></label>
+ <label>大卡 / 100 克<input type="number" inputmode="decimal" class="rate" min="0" max="1000" step="any" placeholder="请填写" value="${escapeText(x.rate)}"></label></div>
+ </div></div>`;
+}
 function foodForm(k,i,m){
- const names=m?.items||foodNames(k,i);
- return `<div class="between"><b>勾选吃过的食物</b><button type="button" id="all">全选</button></div>
- <div id="items">${names.map((x,j)=>`<div class="ingredient">
- <label><input type="checkbox" aria-label="已吃${escapeText(x)}" ${m?.selected?.includes(j)?'checked':''}><span>${icon('check')}</span></label>
- <input type="text" aria-label="食物${j+1}" value="${escapeText(x)}" maxlength="30" required>
- <button type="button" data-swap="${j}">替换</button></div>`).join('')}</div>
- ${!m&&names.length?'<button type="button" id="menuSave">只保存搭配，不打卡</button>':''}`;
+ const parts=portionsFor(k,i,m);
+ return `<div id="sumRibbon" aria-live="polite"></div><div class="foodScroll">
+ <div class="between"><b>勾选吃过的食物</b><button type="button" id="all">全选</button></div>
+ <div id="items">${parts.map((x,j)=>ingredient(x,j,m?.selected?.includes(j))).join('')}</div>
+ <div class="tools"><button type="button" id="addFood">＋ 食物</button><button type="button" id="addOil">＋ 食用油</button>
+ ${!m?'<button type="button" id="menuSave">只存搭配</button>':''}</div>
+ <p class="guide">分量可改，点每百克热量可按包装修正。油和酱料另计。</p>`;
+}
+function editor(k,i,m){
+ const form=$('#entry'),all=$('#all'),other=form.elements.other,extra=form.elements.food;
+ const before=daily(k,i);
+ let legacy=m&&!m.portions&&validNumber(m.kcal)?m.kcal:m?.manualTotal;
+ const rows=()=>Array.from(sheet.querySelectorAll('.ingredient'));
+ const box=row=>row.querySelector('[type=checkbox]');
+ const part=row=>({name:row.querySelector('[type=text]').value.trim(),grams:row.querySelector('.grams').value,rate:row.querySelector('.rate').value});
+ function snapshot(){
+  const portions=rows().map(part),selected=rows().flatMap((r,j)=>box(r).checked?[j]:[]);
+  const items=portions.map(x=>x.name),note=extra.value.trim();
+  const totals=validNumber(legacy)?{kcal:String(legacy),manualTotal:String(legacy),missing:0}:addFoods(portions,selected,note,other.value);
+  return {...totals,items,portions,selected,other:other.value,extra:note,food:[...selected.map(j=>items[j]),note].filter(Boolean).join('、')};
+ }
+ function refresh(changed=true){
+  if(changed)legacy=undefined;
+  const data=snapshot();
+  all.hidden=!data.items.length;
+  all.textContent=data.selected.length===data.items.length?'取消全选':'全选';
+  rows().forEach((row,j)=>{
+   const x=data.portions[j],v=energy(x);
+   row.querySelector('b').textContent=x.name||'自填食物';
+   row.querySelector('output').textContent=v===null?'待补充':v+' 大卡';
+   row.querySelector('.grams').setAttribute('aria-label',x.name+'克数');
+   row.querySelector('.rateEdit').textContent=(nutrition.get(x.name)?.[2]||'按包装')+' · '+(x.rate===''?'填热量':x.rate+' 大卡/100克');
+   box(row).setAttribute('aria-label','已吃'+x.name);
+   row.classList.toggle('selected',box(row).checked);
+  });
+  const n=+data.kcal||0;
+  $('#sumRibbon').innerHTML=`<div>本餐 <b>${n}</b> 大卡</div><div>${k===today?'今日':'当日'} <b>${before.sum+n}</b> 大卡</div>`+
+   (validNumber(legacy)?'<small>沿用原手填总量，修改勾选或食物后按明细重算。</small>':
+    (data.missing||before.missing?'<small>有热量未填，仅合计已知部分。</small>':''));
+  $('#error').textContent='';
+ }
+ function expand(row,open){
+  row.querySelector('.customize').hidden=!open;
+  row.querySelector('.rateEdit').setAttribute('aria-expanded',String(open));
+ }
+ function picker(row){
+  const open=row.nextElementSibling?.id==='picker';
+  $('#picker')?.remove();
+  if(open)return;
+  const x=part(row),j=rows().indexOf(row);
+  const group=alternatives.find(a=>a.includes(x.name))||['鸡蛋','米饭','牛奶','蔬菜','苹果'];
+  const panel=document.createElement('div');panel.id='picker';
+  for(const name of [...group.filter(n=>n!==x.name),'自填']){
+   const c=document.createElement('button');c.type='button';
+   const p=portion(name);
+   c.textContent=name==='自填'?name:name+' '+p.grams+'克 · '+energy(p)+'大卡';
+   c.onclick=()=>{
+    panel.remove();
+    if(name==='自填'){
+     expand(row,true);const field=row.querySelector('[type=text]');field.focus();field.select();
+    }else{
+     row.outerHTML=ingredient(p,j,box(row).checked);
+     refresh();
+    }
+   };
+   panel.append(c);
+  }
+  row.after(panel);panel.scrollIntoView({block:'nearest'});
+ }
+ form.addEventListener('input',e=>{
+  if(e.target.name==='time')return;
+  const row=e.target.closest('.ingredient');
+  if(row&&e.target.type==='text'){
+   const x=portion(e.target.value.trim());
+   row.querySelector('.rate').value=x.rate;
+   if(nutrition.has(x.name))row.querySelector('.grams').value=x.grams;
+  }
+  refresh();
+ });
+ $('#items').onclick=e=>{
+  const b=e.target.closest('button'),row=b?.closest('.ingredient');
+  if(!row)return;
+  if(b.hasAttribute('data-swap'))picker(row);
+  if(b.classList.contains('rateEdit'))expand(row,row.querySelector('.customize').hidden);
+ };
+ all.onclick=()=>{const active=rows().some(r=>!box(r).checked);rows().forEach(r=>box(r).checked=active);refresh()};
+ function append(name){
+  $('#picker')?.remove();
+  $('#items').insertAdjacentHTML('beforeend',ingredient(portion(name),rows().length,true));
+  const row=rows().at(-1);
+  if(!name){expand(row,true);row.querySelector('[type=text]').focus()}
+  row.scrollIntoView({block:'nearest'});refresh();
+ }
+ $('#addFood').onclick=()=>append('');
+ $('#addOil').onclick=()=>append('食用油');
+ function validated(plan=false){
+  const data=snapshot();
+  for(const [j,x] of data.portions.entries()){
+   if(!x.name&&!data.selected.includes(j))continue;
+   if(!x.name||((plan||data.selected.includes(j))&&!validNumber(legacy)&&energy(x)===null)){
+    const row=rows()[j];expand(row,true);row.scrollIntoView({block:'center'});
+    $('#error').textContent='请补全食物名称、克数和每百克热量。';return;
+   }
+  }
+  const keep=data.portions.map((x,j)=>x.name?j:-1).filter(j=>j>=0);
+  data.selected=keep.flatMap((j,index)=>data.selected.includes(j)?[index]:[]);
+  data.portions=keep.map(j=>data.portions[j]);data.items=data.portions.map(x=>x.name);
+  return data;
+ }
+ if($('#menuSave'))$('#menuSave').onclick=()=>{
+  const data=validated(true),kind=planFor(k).kind;
+  if(!data||!form.reportValidity())return;
+  const updated=(source,list)=>({...source,[k]:{...source?.[k],[kind]:{...source?.[k]?.[kind],[i]:list}}});
+  if(write({...state,swaps:updated(state.swaps,data.items),portionPlans:updated(state.portionPlans,data.portions)})){
+   sheet.close();render();say('已保存搭配，未计入摄入')
+  }
+ };
+ refresh(false);
+ return validated;
+}
+function previewMeal(k,i){
+ const parts=portionsFor(k,i);
+ sheet.innerHTML=`<div class="between"><h2 id="caption">${md(k)} · ${meals[i]}</h2><button id="close">关闭</button></div>
+ ${parts.map(x=>`<div class="line">${escapeText(x.name)} · ${escapeText(x.grams)} 克<b>${energy(x)??'—'} 大卡</b></div>`).join('')||'<p>自选餐食</p>'}
+ <p class="fine">以上为参考分量，当天可修改和打卡。</p>`;
+ $('#close').onclick=()=>sheet.close();sheet.showModal();
 }
 function edit(i){
  const k=chosen,r=record(k),body=i===undefined,m=r.meals[i];
- if(k>today)return;
+ if(k>today)return previewMeal(k,i);
  const initial=m?.time??(k===today?hhmm():times[i]);
  sheet.innerHTML=`<form id="entry">
  <div class="between"><h2 id="caption">${body?(k===today?'今日感受':'当日感受'):meals[i]+'记录'}</h2><button type="button" id="close">取消</button></div>
@@ -212,53 +399,19 @@ function edit(i){
  <label class="line">体重（斤）<input name="weight" type="number" min="0.1" step="0.1" inputmode="decimal" value="${r.weight||''}" placeholder="选填"></label>
  <label>备注（选填）<textarea name="note" rows="3" placeholder="例如，下午有点饿，提前吃了晚饭" maxlength="200">${escapeText(r.note)}</textarea></label>`:
  `${foodForm(k,i,m)}<label class="line">用餐时间<input name="time" required type="time" value="${initial}"></label>
- <label class="line">热量（千卡）<input type="number" inputmode="numeric" min="0" step="1" name="kcal" value="${m?.kcal??''}" placeholder="选填"></label>
- <label>其他食物或份量<textarea name="food" rows="2" maxlength="160" placeholder="选填，记下食物和份量">${escapeText(m?.extra??m?.food)}</textarea></label>`}
+ <label class="line">另加热量（大卡）<input type="number" inputmode="numeric" min="0" max="99999" step="1" name="other" value="${escapeText(m?.other)}" placeholder="选填"></label>
+ <label>其他食物<textarea name="food" rows="1" maxlength="160" placeholder="如酱料，热量填在上方">${escapeText(m?.extra??m?.food)}</textarea></label>
+ ${m?'<button type="button" class="remove" id="remove">撤销这餐打卡</button>':''}</div>`}
  <p id="error" role="alert"></p>
  <button class="primary" type="submit">${!body&&!m?'保存并打卡':'保存'}</button>
- ${body?(r.note||r.weight||r.control||r.hunger?'<button id="remove" type="button" class="remove">删除体重和感受</button>':''):(m?'<button type="button" class="remove" id="remove">撤销这餐打卡</button>':'')}
+ ${body?(r.note||r.weight||r.control||r.hunger?'<button id="remove" type="button" class="remove">删除体重和感受</button>':''):''}
  </form>`;
  $('#close').onclick=()=>sheet.close();
- const items=()=>Array.from(sheet.querySelectorAll('.ingredient input[type=text]'),el=>el.value.trim());
- if(!body){
-  function picker(b){
-   const field=b.previousElementSibling;
-   const open=b.parentElement.nextElementSibling?.id==='picker';
-   $('#picker')?.remove();
-   if(open)return;
-   const group=alternatives.find(list=>list.includes(field.value.trim()))||['鸡蛋','米饭','牛奶','蔬菜','苹果'];
-   const row=document.createElement('div');
-   row.id='picker';
-   for(const x of [...group.filter(x=>x!==field.value.trim()),'自填']){
-    const choice=document.createElement('button');
-    choice.type='button';choice.textContent=x;
-    choice.onclick=()=>{
-     row.remove();
-     if(x==='自填'){field.focus();field.select()}
-     else{field.value=x;field.parentElement.querySelector('input[type=checkbox]').setAttribute('aria-label','已吃'+x)}
-    };
-    row.append(choice);
-   }
-   b.parentElement.after(row);
-   row.scrollIntoView({block:'nearest'});
-  }
-  const boxes=Array.from(sheet.querySelectorAll('.ingredient input[type=checkbox]'));
-  const all=$('#all');
-  const refresh=()=>{all.textContent=boxes.every(b=>b.checked)?'取消全选':'全选'};
-  if(!boxes.length)all.parentElement.hidden=true;
-  refresh();
-  all.onclick=()=>{const active=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=active);refresh()};
-  boxes.forEach(b=>b.onchange=refresh);
-  sheet.querySelectorAll('[data-swap]').forEach(b=>b.onclick=()=>picker(b));
-  if($('#menuSave'))$('#menuSave').onclick=()=>{
-   const names=items(),kind=planFor(k).kind;
-   if(names.some(n=>!n)){$('#error').textContent='请填写替换后的食物名称。';return}
-   const old=state.swaps?.[k];
-   const swaps={...state.swaps,[k]:{...old,[kind]:{...old?.[kind],[i]:names}}};
-   if(write({...state,swaps})){sheet.close();render();say('已更新当天搭配')}
-  };
- }
-
+ const getData=body?null:editor(k,i,m);
+ if(!body)$('#entry').addEventListener('invalid',e=>{
+  const row=e.target.closest('.ingredient');
+  if(row)row.querySelector('.customize').hidden=false;
+ },true);
  function finish(result){
   if(saveRecord(k,result)){sheet.close();render();say('已更新'+md(k)+'的记录')}
  }
@@ -276,12 +429,13 @@ function edit(i){
    finish({...r,...fields});
   }else{
    if(k===key()&&fields.time>hhmm()){$('#error').textContent='还没到这个时间，请选择实际用餐时间。';return}
-   fields.items=items();
-   fields.selected=Array.from(sheet.querySelectorAll('.ingredient input[type=checkbox]')).flatMap((b,j)=>b.checked?[j]:[]);
-   if(fields.items.some(n=>!n)){$('#error').textContent='请填写替换后的食物名称。';return}
-   fields.extra=fields.food.trim();
-   fields.food=[...fields.selected.map(j=>fields.items[j]),fields.extra].filter(Boolean).join('、');
-   if((!m||m.selected?.length)&&fields.items.length&&!fields.food&&!fields.kcal){$('#error').textContent='请勾选食物或手动记录这餐。';return}
+   const detail=getData();
+   if(!detail)return;
+   if(!detail.food&&!validNumber(detail.kcal)){
+    if(m){$('#remove').click();return}
+    $('#error').textContent='请勾选食物或填写其他食物。取消记录请点撤销。';return;
+   }
+   Object.assign(fields,detail);
    finish({...r,meals:{...r.meals,[i]:fields}});
   }
  };
@@ -295,8 +449,9 @@ function toggle(i){
   delete data[i];
  }else{
   if(k<today){edit(i);return}
-  const items=foodNames(k,i);
-  data[i]={time:hhmm(),kcal:'',food:items.join('、'),extra:'',items,selected:items.map((_,j)=>j)};
+  const portions=portionsFor(k,i),items=portions.map(x=>x.name),selected=items.map((_,j)=>j);
+  if(!items.length||portions.some(x=>energy(x)===null)){edit(i);return}
+  data[i]={time:hhmm(),...addFoods(portions,selected,'',''),food:items.join('、'),extra:'',other:'',items,selected,portions};
  }
  if(saveRecord(k,{...r,meals:data})){
   render();
