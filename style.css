@@ -244,10 +244,10 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 #preview{gap:4px}
 #preview div:last-child{box-shadow:inset 0 -3px #db9567}
 @media(max-width:360px){#preview small{font-size:10px}.flexible .details{gap:6px}.flexible .kcal{font-size:11px}.flexible .flexBadge{padding:2px 3px;font-size:11px}}
-#servings{width:100%;margin-bottom:10px;padding:11px 13px 9px;text-align:left}
+.servingCard{width:100%;margin-bottom:10px;padding:11px 13px 9px;text-align:left}
 .servingGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));text-align:center}
-.servingGrid>span{color:#627a70;font-size:11px}
-.servingGrid>span+span{border-left:1px solid #edf0eb}
+.servingGrid>button{color:#627a70;font-size:11px}
+.servingGrid>button+button{border-left:1px solid #edf0eb}
 .servingGrid small{display:block;font-size:12px;margin-bottom:3px}
 .servingGrid strong{color:var(--green);font-size:19px;font-weight:650}
 .servingFoot{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--green);margin-top:9px;padding-top:7px;border-top:1px solid var(--line)}
@@ -273,7 +273,7 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 #sumRibbon small{font-size:12px;line-height:1.5;overflow-wrap:anywhere}
 @media(max-width:365px){
  .ingredient .qty,.ingredient .grams{width:48px}.sharePair,.ingredient .amount{gap:3px}
- #servings{padding-inline:8px}.servingGrid strong{font-size:16px}.servingFoot,.groupPill{font-size:11px}
+ .servingCard{padding-inline:8px}.servingGrid strong{font-size:16px}.servingFoot,.groupPill{font-size:11px}
  .reference{font-size:12px;padding-inline:7px}
 }
 @media(min-height:700px){
@@ -290,11 +290,6 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 #equalSwap[aria-pressed=true]:before{content:'✓  '}
 #picker{scroll-margin-block:10px}
 .sharePair span{border:0;background:none;box-shadow:none}
-.scheduleTable{margin:10px 0 13px;overflow:hidden;border-radius:15px;border:1px solid var(--line)}
-.scheduleTable div{display:grid;grid-template-columns:1fr .9fr 1.4fr .9fr .9fr;font-size:13px;line-height:2.45;text-align:center}
-.scheduleTable div+div{border-top:1px solid var(--line)}
-.scheduleTable div:first-child{background:#f7f8f3;color:#607369}
-.scheduleTable div:last-child{background:#e9f3e3;font-weight:600;color:var(--green)}
 .mealViews,.saveActions,.groupCount,.stepper,.libraryRow{display:flex;gap:6px;align-items:center;justify-content:space-between}
 .mealViews{background:#f2f3ee;border-radius:14px;padding:3px;margin:10px 0 4px}
 .mealViews button{flex:1;border-radius:11px;min-height:36px;color:#67786e;font-size:14px;font-weight:570}
@@ -328,7 +323,7 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 @media(max-width:360px){
  .stepper button{width:30px;height:34px}.stepper span{min-width:26px;font-size:13px}
  .libraryRow{padding-inline:3px}.pickFood small{font-size:11px}
- .servingGrid strong{font-size:15px}.servingGrid>span{font-size:10px}
+ .servingGrid strong{font-size:15px}.servingGrid>button{font-size:10px}
  #sumRibbon small{font-size:11px}
 }
 @media(max-height:670px){
@@ -336,4 +331,39 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
  #entry:has(#items) .fine{font-size:11px;margin-bottom:4px}
  #sumRibbon{padding:6px 9px}.groupTabs{gap:4px;padding:4px 0}
  .groupTabs button{min-height:32px}
+}
+
+/* Daily selection and live totals */
+.hero{padding:12px 17px}
+.hero h2{font-size:23px;margin:3px 0}
+.hero .adjust{margin-top:7px;min-height:32px}
+.heading{margin:12px 1px 8px}
+.servingCard{padding:12px 10px 10px}
+.servingGrid>button{padding:1px 5px 3px;--accent:#bc7d35}
+.servingGrid>button:nth-child(2){--accent:#d77657}
+.servingGrid>button:nth-child(3){--accent:#538958}
+.servingGrid>button:nth-child(4){--accent:#b36078}
+.servingGrid small{font-size:13px;font-weight:600;color:var(--ink)}
+.servingGrid i{display:block;background:#f1f2ed;border-radius:5px;height:5px}
+.servingGrid button>i{margin:6px 6px 0}
+.servingGrid i i{background:var(--accent)}
+.servingFoot{width:100%;margin:3px 0 5px;padding:0 5px;min-height:33px;border:0}
+.freeActions{display:flex;gap:8px}
+.freeActions button{border-radius:14px;font-size:15px;min-height:43px;font-weight:600}
+.freePick{flex:1;background:var(--green);color:white}
+.freePick svg{width:18px;height:18px}
+.freeList{background:#edf4ea;color:var(--green);width:40%}
+.freeList svg{height:15px;width:15px}
+.freeSummary{display:block;font-size:13px;color:#536e61;text-overflow:ellipsis;overflow:hidden;width:100%;white-space:nowrap;padding:10px 4px 2px;text-align:left}
+.byMeal h3{font-size:16px}
+.liveShares{flex-basis:100%;display:grid;grid-template-columns:repeat(4,1fr);text-align:center;margin-top:3px;padding-top:6px;border-top:1px solid #cdddca;font-size:12px}
+.liveShares span+span{border-left:1px solid #cdddca}
+.liveShares strong{display:block;font-size:16px;line-height:1.35}
+.liveShares em{margin-left:1px;font-size:13px;color:#5e7164}
+@media(max-width:360px){
+ .servingGrid>button{padding-inline:2px}
+ .servingGrid small{font-size:12px}
+ .servingFoot{padding-inline:1px}
+ .liveShares strong{font-size:14px}
+ .groupCount{font-size:12px}
 }

@@ -7,35 +7,11 @@ function plus(k,i){const d=date(k);d.setDate(d.getDate()+i);return key(d)}
 const diff=(a,b)=>(Date.parse(a)-Date.parse(b))/86400000;
 const md=k=>Number(k.slice(5,7))+'月'+Number(k.slice(-2))+'日';
 const week=k=>'日一二三四五六'[date(k).getDay()];
-const meals=['早餐','午餐','晚餐','加餐'],labels=['正常饮食日','清爽饮食日','暂停中','尚未开始'];
+const meals=['早餐','午餐','晚餐','加餐','全天自选'],labels=['正常饮食日','清爽饮食日','暂停中','尚未开始'];
 // Keep original storage IDs (dinner = 2, snack = 3), even in chronological views.
 const order=[0,1,3,2],times=['08:00','12:00','18:30','16:00'];
-// Portion suggestions per meal. IDs follow stored records (2 = dinner).
-const schedule=[[2,2,0,1],[3,2,1.5,0],[2,2,1.5,1],[0,0,0,1]];
-const menus=[
- [
-  [['包子',1],['鸡蛋',1],['橙子',1],['牛奶',1]],
-  [['米饭',3],['牛排',2],['西兰花',1.5],['食用油',2]],
-  [['土豆',2],['虾仁',2],['生菜',1.5],['苹果',1],['食用油',2]],
-  [['香蕉',1],['酸奶',1]]
- ],
- [
-  [['全麦面包',2],['水煮蛋',1],['豆浆',1],['苹果',1]],
-  [['米饭',3],['虾仁',2],['西兰花',1.5],['食用油',2]],
-  [['玉米',2],['豆腐',2],['番茄',1.5],['橙子',1],['食用油',2]],
-  [['蓝莓',1],['无糖酸奶',1]]
- ]
-];
-function exampleMenu(kind,i){
- return (menus[kind]?.[i]||[]).map(([name,n])=>({...portion(name),grams:n*(units.get(name)?.[1]??100)}));
-}
-function suggested(i){
- return schedule[i].map((n,j)=>n?groups[j]+' '+n+' 份':'').filter(Boolean).join(' · ');
-}
-function scheduleTable(){
- const line=(title,values)=>`<div><b>${title}</b>${values.map(n=>`<span>${n||'—'}</span>`).join('')}</div>`;
- return `<div class="scheduleTable">${line('餐次',groups.slice(0,4))}${order.map(i=>line(meals[i],schedule[i])).join('')}${line('全天',refs)}</div>`;
-}
+// The unassigned list contributes to daily totals, never to meal counts.
+const loose=4, slots=[loose,...order];
 const alternatives=[
  ['水煮蛋','鸡蛋','虾仁','牛排','豆腐','鸡胸肉','鱼肉'],
  ['全麦面包','包子','玉米','米饭','土豆','红薯','燕麦'],
@@ -59,7 +35,7 @@ const nutrition=new Map(Object.entries({
 // The examples are a reference only. The exchange weights below approximate
 // edible portions in this app's existing weighing conventions.
 const groups=['主食','豆鱼蛋肉','蔬菜','水果','乳品','油脂'];
-const refs=[7,6,3,3];
+const refs=[7,6,3,3],shortNames=['主食','肉类','蔬菜','水果'];
 const units=new Map(Object.entries({
  米饭:[0,50],全麦面包:[0,30],玉米:[0,85],红薯:[0,55],土豆:[0,90],燕麦:[0,125],
  水煮蛋:[1,50],鸡蛋:[1,50],豆腐:[1,80],豆浆:[1,260],牛排:[1,30],鸡胸肉:[1,25],虾仁:[1,30],鱼肉:[1,30],
@@ -102,10 +78,20 @@ function shareText(m){
  if(unknown)parts.push('有未折算项');
  return parts.join(' · ');
 }
-function shareDay(k){
+function dayEntry(k,i){
+ const m=record(k).meals[i];
+ if(m||k<=today)return m;
+ const portions=portionsFor(k,i);
+ if(portions.length){
+  const selected=portions.map((_,j)=>j);
+  return {portions,selected,...addFoods(portions,selected,'','')};
+ }
+}
+function shareDay(k,skip){
  const amounts=emptyShares(),uncounted=[];
- for(const i of order){
-  const m=record(k).meals[i];
+ for(const i of slots){
+  if(i===skip)continue;
+  const m=dayEntry(k,i);
   if(!m)continue;
   const s=sharesOf(m);
   if(s.unknown)uncounted.push(meals[i]);
@@ -115,22 +101,31 @@ function shareDay(k){
 }
 function shareCard(k){
  const {amounts,uncounted}=shareDay(k);
- return `<button id="servings" class="card" aria-label="养瘦份数明细与换算">
- <span class="servingGrid">${refs.map((ref,j)=>`<span><small>${groups[j]}</small><strong>${pretty(amounts[j])}</strong> / ${ref} 份</span>`).join('')}</span>
- <span class="servingFoot"><span>乳品 ${pretty(amounts[4])} 份　油脂 ${pretty(amounts[5])} 份</span><span>${uncounted.length?'有未折算项 · ':''}分餐明细 ${icon('arrow')}</span></span></button>`;
+ const logged=record(k).meals[loose],plan=portionsFor(k,loose);
+ const pending=!logged&&plan.length>0;
+ const summary=logged?logged.food:plan.map(x=>x.name).join('、');
+ return `<section class="card servingCard">
+ <div class="servingGrid">${refs.map((ref,j)=>`<button data-pick="${j}" aria-label="自选${shortNames[j]}，已${k>today?'选':'记'}${pretty(amounts[j])}份，参考${ref}份">
+ <small>${shortNames[j]} ＋</small><strong>${pretty(amounts[j])}</strong> / ${ref} 份
+ <i><i style="width:${Math.min(100,100*amounts[j]/ref)}%"></i></i></button>`).join('')}</div>
+ <button id="servings" class="servingFoot"><span>乳品 ${pretty(amounts[4])} 份　油脂 ${pretty(amounts[5])} 份</span><span>${uncounted.length?'有未折算项 · ':''}份数明细 ${icon('arrow')}</span></button>
+ <div class="freeActions"><button class="freePick" data-pick="0">${icon('plus')} ${logged||pending?'继续选食物':'全天自由选'}</button>
+ ${logged||pending?`<button class="freeList" data-edit="4">${logged?'已记清单':'计划清单'} ${icon('arrow')}</button>`:''}</div>
+ ${logged||pending?`<button class="freeSummary" data-edit="4">${pending?'待打卡':'未分餐'} · ${escapeText(summary||'手填记录')}</button>`:''}
+ </section>`;
 }
 function showShares(k){
  const {amounts,uncounted}=shareDay(k);
- const rows=order.filter(i=>record(k).meals[i]);
+ const rows=slots.filter(i=>dayEntry(k,i));
  sheet.innerHTML=`<div class="between"><h2 id="caption">养瘦 · ${md(k)}份数</h2><button id="close">关闭</button></div>
  <div class="exchange">
  <p>按食物类别分别累计，份数与克数可以互换。热量仍按实际重量估算。</p>
- <div class="reference"><b>类别</b><b>已记</b><b>参考</b><b>约 1 份</b>
+ <div class="reference"><b>类别</b><b>${k>today?'计划':'已记'}</b><b>参考</b><b>约 1 份</b>
  ${groups.map((g,j)=>`<span>${g}</span><strong>${pretty(amounts[j])}</strong><span>${refs[j]??'—'}</span><span>${['熟饭 ¼ 碗','鸡蛋 1 个','生菜 100 克','橙子 1 个','鲜奶 1 杯','油 1 茶匙'][j]}</span>`).join('')}</div>
- <h3>三餐和加餐怎么分</h3>${scheduleTable()}
- <p>每天 7、6、3、3 份，按豆鱼蛋肉合并计算肉类。上表是应用分餐示例，可自由调整。乳品与油脂另计份数，热量计入当天。</p>
+ <h3>全天自由搭配</h3>
+ <p>每天 7、6、3、3 份，按豆鱼蛋肉合并计算肉类。各餐不限份数，同一份食物只记一次。乳品与油脂另计份数，热量计入当天。</p>
  ${uncounted.length?'<p class="unmapped">'+uncounted.join('、')+'有未折算项。可点餐名，按整餐手填份数。</p>':''}
- ${rows.map(i=>`<p><b>${meals[i]}${record(k).meals[i].handShares?.some(Number)?'（手填）':''}</b>　${shareText(record(k).meals[i])}</p>`).join('')}
+ ${rows.map(i=>`<p><b>${meals[i]}${dayEntry(k,i).handShares?.some(Number)?'（手填）':''}</b>　${shareText(dayEntry(k,i))}</p>`).join('')}
  <details><summary>查看每份克数及资料来源</summary>
  <p>每日份数参照《养瘦》相关报道，未核实原书完整换算表。以下按本应用可食重量估算，米饭按一碗 200 克。肉、鱼、虾按熟重近似换算，蔬菜以生重为基准，熟菜按同重粗估。液体按 1 毫升约 1 克。</p>
  ${groups.map((g,j)=>'<p><b>'+g+'</b>　'+[...units].filter(([,u])=>u[0]===j).map(([n,u])=>n+' '+u[1]+' 克').join('、')+'</p>').join('')}
@@ -156,12 +151,13 @@ function portion(name){
 }
 const validNumber=n=>n!==''&&n!=null&&Number.isFinite(+n)&&+n>=0;
 const energy=x=>validNumber(x.grams)&&+x.grams>0&&validNumber(x.rate)?Math.round(x.grams*x.rate/100):null;
+const planKey=(k,i)=>i===loose?'free':planFor(k).kind;
 function portionsFor(k,i,m){
  if(m?.portions)return m.portions;
  if(m?.items)return m.items.map(portion);
  if(isFlexMeal(k,i))return state.flexMenus?.[k]?.[i]||[];
- const kind=planFor(k).kind;
- return state.portionPlans?.[k]?.[kind]?.[i]||state.swaps?.[k]?.[kind]?.[i]?.map(portion)||exampleMenu(kind,i);
+ const kind=planKey(k,i);
+ return state.portionPlans?.[k]?.[kind]?.[i]||state.swaps?.[k]?.[kind]?.[i]?.map(portion)||[];
 }
 // One rounding step per food so that visible amounts always add up.
 function addFoods(parts,selected,extra,other){
@@ -177,8 +173,10 @@ function addFoods(parts,selected,extra,other){
 }
 function daily(k,skip){
  let sum=0,missing=0;
- for(const [i,m] of Object.entries(record(k).meals)){
-  if(+i===skip)continue;
+ for(const i of slots){
+  if(i===skip)continue;
+  const m=dayEntry(k,i);
+  if(!m)continue;
   if(validNumber(m.kcal))sum+=+m.kcal;
   if(!validNumber(m.kcal)||m.missing)missing++;
  }
@@ -251,7 +249,8 @@ function flexOptions(k){
  return `<section class="flexOptions"><b>放纵餐</b><div role="group" aria-label="这一天的放纵餐">${[1,2,0].map(i=>`<button data-flex="${i}" aria-pressed="${choice===i}">${i?meals[i]:'跳过'}</button>`).join('')}</div></section>`;
 }
 const record=k=>state.records[k]||{meals:{}};
-const count=k=>Object.keys(record(k).meals).length;
+const count=k=>order.filter(i=>record(k).meals[i]).length;
+const logLabel=k=>[count(k)?count(k)+' 餐':'',record(k).meals[loose]?'全天自选':''].filter(Boolean).join(' + ');
 function saveRecord(k,r){
  const records={...state.records};
  if(Object.keys(r.meals).length||r.weight||r.note||r.hunger||r.control)records[k]=r;else delete records[k];
@@ -291,7 +290,7 @@ function day(){
  const tag=p.kind===2?'已暂停循环':p.kind===3?'计划之外':'第 '+p.day+' 天';
  const more=p.base===1?'<button class="adjust" id="exception">'+(p.kind?'改为正常饮食':'恢复原计划')+'</button>':
   '<button class="adjust" data-page="plan">调整计划 '+icon('arrow')+'</button>';
- const total=`<span class="daySum" aria-live="polite">${missing?'已计':'约'} <strong>${sum}</strong> 大卡${missing?' · '+missing+' 餐待补':''}</span>`;
+ const total=`<span class="daySum" aria-live="polite">${future?'计划约':missing?'已计':'约'} <strong>${sum}</strong> 大卡${missing?' · '+missing+' 餐待补':''}</span>`;
  const description=next.kind===3?'计划从 '+md(state.plans[0].from)+' 开始':(k===today?'明天':'次日')+' · '+labels[next.kind];
  const feeling=[r.hunger,r.control?'失控感 · '+r.control:'',r.note].filter(Boolean).join('　');
  return header('隔日轻断食',k===today?'<button class="chip" data-page="month">'+icon('cal')+md(k)+'</button>':backToday)+weekBar()+
@@ -300,8 +299,9 @@ function day(){
  <div class="eyebrow">${icon('rotate')} ${tag}</div>
  <h2>${labels[p.kind]}</h2><p>${description}</p>${more}
  </section>
- <div class="heading"><h3>${future?'餐食预览':k===today?'今日份数':md(k)+'份数'}</h3>${future?'<span>点餐名提前搭配</span>':total}</div>
- ${future?'':shareCard(k)}
+ <div class="heading"><h3>${future?'计划份数':k===today?'今日份数':md(k)+'份数'}</h3>${total}</div>
+ ${shareCard(k)}
+ <div class="heading byMeal"><h3>按餐记录</h3><span>同一份食物只记一次</span></div>
  ${flexOptions(k)}
  <section class="card food">${order.map(i=>mealRow(k,i)).join('')}</section>
  ${future?'':'<p class="mealHint">点餐名自由选餐 · 右侧圆圈勾选整餐</p>'}
@@ -317,8 +317,8 @@ function weekly(){
  return header('每周回顾',backToday)+`<section class="card report">
  <div class="between"><button data-range="1" aria-label="前七天">${icon('arrow')}</button><b>${md(start)} – ${md(end)}</b><button data-range="-1" aria-label="后七天" ${weekOffset?'':'disabled'}>${icon('arrow')}</button></div>
  <div class="metric"><strong>${full}</strong> / 7 天记录了三餐</div>
- <div class="tracks">${dates.map(k=>`<button data-day="${k}" aria-label="${md(k)} ${count(k)}餐"><small>${k===today?'今':week(k)}</small><div>${[2,1,0].map(i=>'<i class="'+(record(k).meals[i]?'on':'')+'"></i>').join('')}</div>${+k.slice(-2)}</button>`).join('')}</div>
- <p class="fine">每格代表一餐，点日期可查看或补记。</p></section>
+ <div class="tracks">${dates.map(k=>`<button data-day="${k}" aria-label="${md(k)} ${logLabel(k)||'未记餐食'}"><small>${k===today?'今':week(k)}</small><div>${[2,1,0].map(i=>'<i class="'+(record(k).meals[i]?'on':'')+'"></i>').join('')}</div>${+k.slice(-2)}</button>`).join('')}</div>
+ <p class="fine">格子显示早中晚三餐。另有 ${days(r=>r.meals[loose])} 天使用全天自选。</p></section>
  <div class="heading"><h3>分餐记录</h3><span>加餐按需要安排</span></div>
  <section class="card split">${order.map(i=>`<div><span class="dish d${i}"></span>${meals[i]}<b>${days(r=>r.meals[i])} 天</b></div>`).join('')}</section>
  <div class="heading"><h3>感受回顾</h3><span>仅统计已填写的日期</span></div>
@@ -333,15 +333,15 @@ function calendar(){
  const logs=keys.filter(k=>state.records[k]),weights=logs.filter(k=>record(k).weight);
  const dates=keys.map(k=>{
   const kind=planFor(k).kind,slot=flexMeal(k);
-  return `<button data-day="${k}" class="t${kind}${slot>0?' starDay':''} ${k===today?'now':''}" aria-label="${md(k)} ${labels[kind]} ${slot>0?meals[slot]+'放纵餐 ':''}${count(k)}餐">${Number(k.slice(8))}${state.records[k]?icon('check'):''}</button>`;
+  return `<button data-day="${k}" class="t${kind}${slot>0?' starDay':''} ${k===today?'now':''}" aria-label="${md(k)} ${labels[kind]} ${slot>0?meals[slot]+'放纵餐 ':''}${logLabel(k)||'未记餐食'}">${Number(k.slice(8))}${state.records[k]?icon('check'):''}</button>`;
  }).join('');
  return header('打卡日历',backToday)+`<section class="card calendar">
  <div class="between"><button data-shift="-1" aria-label="上个月">${icon('arrow')}</button><b>${month.slice(0,4)} 年 ${Number(month.slice(5))} 月</b><button data-shift="1" aria-label="下个月">${icon('arrow')}</button></div>
  <div class="grid">${[...'一二三四五六日'].map(w=>'<small>'+w+'</small>').join('')}${'<i></i>'.repeat(before)}${dates}</div>
  <div class="legend"><i class="dot t0"></i>正常饮食<i class="dot t1"></i>清爽饮食<i class="dot t2"></i>无计划${icon('check')}有记录</div><div class="starKey">✦ 放纵餐 · 点日期可调整</div>
  </section>
- <div class="heading"><h3>本月记录</h3><span>${logs.length} 天 · ${logs.reduce((n,k)=>n+count(k),0)} 餐</span></div>
- <section class="card logs">${logs.length?[...logs].reverse().map(k=>`<button data-day="${k}"><b>${md(k)}</b><small>${count(k)?count(k)+' 餐':'仅日记'}</small><span>${record(k).weight?record(k).weight+' 斤':''}${icon('arrow')}</span></button>`).join(''):'<p>本月还没有记录，点日期可以补记。</p>'}</section>
+ <div class="heading"><h3>本月记录</h3><span>${logs.length} 天 · 分餐 ${logs.reduce((n,k)=>n+count(k),0)} 餐</span></div>
+ <section class="card logs">${logs.length?[...logs].reverse().map(k=>`<button data-day="${k}"><b>${md(k)}</b><small>${logLabel(k)||'仅日记'}</small><span>${record(k).weight?record(k).weight+' 斤':''}${icon('arrow')}</span></button>`).join(''):'<p>本月还没有记录，点日期可以补记。</p>'}</section>
  ${weights.length>1?'<p class="hint">本月首末体重　'+record(weights[0]).weight+' 斤 → '+record(weights.at(-1)).weight+' 斤</p>':''}`;
 }
 function settings(){
@@ -364,7 +364,7 @@ function settings(){
  <p>应用打开时提示，已记录加餐或晚餐就不再提示。</p>
  <button id="export" class="chip">${icon('cal')} 导出每日 16:00 日历提醒</button>
  <p>锁屏提醒需将文件添加到 iPhone 日历一次，并允许日历通知。日历会每天独立提醒，取消请在日历中删除重复日程。</p></section>
- <section class="card info"><h3>养瘦 · 每餐参考份数</h3>${scheduleTable()}<p>主食、豆鱼蛋肉、蔬菜和水果分别记录。乳品和油脂单列。按食物代换表估算，点食物下方可调整每份克数。</p><button type="button" id="todayShares" class="chip">查看今天的份数和换算依据 ${icon('arrow')}</button></section>
+ <section class="card info"><h3>养瘦 · 全天自由搭配</h3><p>主食 7 份、肉类 6 份、蔬菜 3 份、水果 3 份。肉类含豆、鱼、蛋、肉。点首页分类直接选食物，或按餐分开记。乳品和油脂单列。按食物代换表估算，点食物下方可调整每份克数。</p><button type="button" id="todayShares" class="chip">查看今天的份数和换算依据 ${icon('arrow')}</button></section>
  <section class="card info"><h3>热量怎么算</h3><p>每项按实际克数 × 每 100 克大卡 ÷ 100，四舍五入到整数后相加。仅计勾选项和另填的热量。带 * 表示有漏项。</p>
  <p>分量仅作记录示例，可按实际调整。食物以可食部分称重，油、酱料另计。包装标注千焦时，除以 4.184 换成大卡。</p>
  <p>通用蔬菜按水煮西兰花、鱼肉按熟鳕鱼、包子按普通肉包约 250 大卡 / 100 克估算。品牌和做法不同，可点食物下方的每百克热量修改。</p>
@@ -411,7 +411,7 @@ function ingredient(x,j,checked){
 function foodForm(k,i,m){
  const parts=portionsFor(k,i,m);
  const future=k>today;
- const planned=!m&&(isFlexMeal(k,i)?state.flexMenus?.[k]?.[i]:state.portionPlans?.[k]?.[planFor(k).kind]?.[i]);
+ const planned=!m&&parts.length>0;
  return `<div id="sumRibbon" aria-live="polite"></div>
  <div class="mealViews"><button type="button" id="viewList" aria-pressed="true">本餐清单</button><button type="button" id="viewFoods" aria-pressed="false">自由选餐</button></div>
  <div class="foodScroll"><div id="catalogue" hidden></div><div id="mealList">
@@ -419,12 +419,14 @@ function foodForm(k,i,m){
  <div class="between"><b>${future?'勾选计划吃的食物':'勾选吃过的食物'}</b><button type="button" id="all">全选</button></div>
  <div id="items">${parts.map((x,j)=>ingredient(x,j,!!planned||m?.selected?.includes(j))).join('')}</div>
  <div class="tools"><button type="button" id="addFood">＋ 食物</button><button type="button" id="addOil">＋ 食用油</button>
- ${planFor(k).kind<2?'<button type="button" id="resetList">重选示例</button>':''}</div>
+ </div>
+ ${planned?'<button type="button" class="remove" id="clearPlan">删除这份搭配</button>':''}
  ${future?'':handForm(m)}<p class="guide">份数与克数联动。食用油请按实际用量勾选。</p>`;
 }
-function editor(k,i,m){
+function editor(k,i,m,group){
  const form=$('#entry'),all=$('#all'),other=form.elements.other,extra=form.elements.food;
- const before=daily(k,i),future=k>today;
+ const before=daily(k,i),future=k>today,baseShares=shareDay(k,i).amounts;
+ const combined=data=>sharesOf(data).amounts.map((n,j)=>n+baseShares[j]);
  let legacy=m&&!m.portions&&validNumber(m.kcal)?m.kcal:m?.manualTotal;
  const rows=()=>Array.from(sheet.querySelectorAll('.ingredient'));
  const box=row=>row.querySelector('[type=checkbox]');
@@ -469,19 +471,16 @@ function editor(k,i,m){
   const n=+data.kcal||0;
   if($('#menuSave'))$('#menuSave').disabled=!data.selected.length;
   if($('#menuSave'))$('#menuSave').textContent=future?'保存搭配（'+data.selected.length+' 项）':'只存搭配';
-  $('#viewList').textContent='本餐清单'+(data.selected.length?' · '+data.selected.length:'');
-  $('#sumRibbon').innerHTML=`<div>本餐 <b>${n}</b> 大卡</div><div>${future?'已选 '+data.selected.length+' 项':(k===today?'今日':'当日')+' <b>'+(before.sum+n)+'</b> 大卡'}</div>`+
-   (validNumber(legacy)?'<small>沿用原手填总量，修改勾选或食物后按明细重算。</small>':
-    (data.missing||before.missing?'<small>有热量未填，仅合计已知部分。</small>':''));
-  const manual=data.handShares.some(Number);
-  const suggestedLine=document.createElement('small');
-  suggestedLine.textContent='参考 · '+suggested(i);
-  $('#sumRibbon').append(suggestedLine);
-  if(manual||data.selected.length){
-   const line=document.createElement('small');
-   line.textContent=(manual?'整餐手填 · ':'本餐 · ')+shareText(data);
-   $('#sumRibbon').append(line);
-  }
+  $('#viewList').textContent=(i===loose?'自选清单':'本餐清单')+(data.selected.length?' · '+data.selected.length:'');
+  const amounts=combined(data);
+  $('#sumRibbon').innerHTML=`<div>${i===loose?'自选':'本餐'} <b>${n}</b> 大卡</div><div>${future?'计划全天':'全天'} <b>${before.sum+n}</b> 大卡</div>
+   <div class="liveShares">${refs.map((ref,j)=>`<span>${shortNames[j]}<strong>${pretty(amounts[j])}<em>/${ref}</em></strong></span>`).join('')}</div>`;
+  const notes=[];
+  if(validNumber(legacy))notes.push('沿用手填热量，调整食物后重算。');
+  else if(data.missing||before.missing)notes.push('热量仅合计已知部分。');
+  if(data.handShares.some(Number))notes.push('本次使用手填份数。');
+  else if((data.selected.length||data.extra||data.other)&&sharesOf(data).unknown)notes.push('有未折算项。');
+  if(notes.length)$('#sumRibbon').insertAdjacentHTML('beforeend','<small>'+notes.join('')+'</small>');
   $('#error').textContent='';
  }
  function expand(row,open){
@@ -565,7 +564,7 @@ function editor(k,i,m){
   row.scrollIntoView({block:'nearest'});refresh();
  }
  // The library edits the same checkboxes and grams as the list. No second cart.
- let activeGroup=i===3?3:0;
+ let activeGroup=group??(i===3?3:0);
  const scroll=$('.foodScroll');
  const catalogue=$('#catalogue');
  function displayLibrary(){
@@ -583,15 +582,15 @@ function editor(k,i,m){
    return `<div class="libraryRow" data-food="${name}" data-on="${!!match}">
     <button type="button" class="pickFood" aria-pressed="${!!match}" aria-label="${name}，${amount}，${grams} 克，${kcal??'待补'} 大卡">
     <b>${name}</b><small>${amount} · ${pretty(grams)} 克 · ${kcal??'待补'} 大卡</small></button>
-    <div class="stepper"><button type="button" data-step="-1" aria-label="减少${name}" ${match?'':'disabled'}>−</button><span>${pretty(count)}</span><button type="button" data-step="1" aria-label="增加${name}">＋</button></div>
+    <div class="stepper"><button type="button" data-step="-1" aria-label="减少${name}" ${match?'':'disabled'}>−</button><span>${pretty(count)}${unit?'':'个'}</span><button type="button" data-step="1" aria-label="增加${name}">＋</button></div>
    </div>`;
   });
-  const data=snapshot(),sum=sharesOf(data).amounts;
+  const data=snapshot(),sum=combined(data);
   const byHand=data.handShares.some(Number);
   catalogue.innerHTML=`<div class="groupTabs">${groups.map((g,j)=>`<button type="button" data-group="${j}" aria-pressed="${j===activeGroup}">${g}</button>`).join('')}</div>
-  <div class="groupCount"><b>${groups[activeGroup]}${byHand?'手填':'已选'} ${pretty(sum[activeGroup])} 份</b><span>${activeGroup<4?'本餐参考 '+schedule[i][activeGroup]+' 份':'单独统计'}</span></div>
+  <div class="groupCount"><b>全天${shortNames[activeGroup]||groups[activeGroup]}${byHand?'含手填':'已选'} ${pretty(sum[activeGroup])} 份</b><span>${activeGroup<4?(sum[activeGroup]>=refs[activeGroup]?'参考 '+refs[activeGroup]+' 份':'还可搭配 '+pretty(refs[activeGroup]-sum[activeGroup])+' 份'):'单独统计'}</span></div>
   <div class="foodChoices">${list.join('')}</div>
-  <p class="guide">点食物选一份，再点取消。选中后每次加减半份。肉包按个调整。精确调整克数请回本餐清单。</p>
+  <p class="guide">点食物选一份，再点取消。选中后每次加减半份，肉包每次加减半个。在清单里可直接修改克数。</p>
   <button type="button" id="pickCustom" class="chip">＋ 自填其他食物</button>`;
  }
  function switchMode(library){
@@ -629,12 +628,6 @@ function editor(k,i,m){
   refresh();displayLibrary();scroll.scrollTop=top;
  };
 
- if($('#resetList'))$('#resetList').onclick=()=>{
-  if(!confirm('用参考搭配替换当前清单？已填的整餐份数和额外热量也会清空。保存后生效。'))return;
-  $('#items').innerHTML=exampleMenu(planFor(k).kind,i).map((x,j)=>ingredient(x,j,true)).join('');
-  sheet.querySelectorAll('#hand input').forEach(el=>el.value='');
-  other.value='';extra.value='';refresh();scroll.scrollTop=0;
- };
  $('#addFood').onclick=()=>append('');
  $('#addOil').onclick=()=>{
   const oil=rows().find(row=>part(row).name==='食用油');
@@ -660,8 +653,26 @@ function editor(k,i,m){
   data.portions=keep.map(j=>data.portions[j]);data.items=data.portions.map(x=>x.name);
   return data;
  }
+ if($('#clearPlan'))$('#clearPlan').onclick=()=>{
+  if(!confirm('删除这份未打卡的搭配？已记录的食物不受影响。'))return;
+  const kind=planKey(k,i);
+  const clear=source=>{
+   const copy={...source,[k]:{...source?.[k],[kind]:{...source?.[k]?.[kind]}}};
+   delete copy[k][kind][i];
+   return copy;
+  };
+  const next={...state};
+  if(isFlexMeal(k,i)){
+   next.flexMenus={...state.flexMenus,[k]:{...state.flexMenus?.[k]}};
+   delete next.flexMenus[k][i];
+  }else{
+   next.portionPlans=clear(state.portionPlans);
+   next.swaps=clear(state.swaps);
+  }
+  if(write(next)){sheet.close();render();say('搭配已删除')}
+ };
  if($('#menuSave'))$('#menuSave').onclick=()=>{
-  const data=validated(true),kind=planFor(k).kind;
+  const data=validated(true),kind=planKey(k,i);
   if(!data)return;
   if(data.handShares.some(Number)||data.extra||validNumber(data.other)){
    if(!confirm('只存搭配会保留勾选的食物和分量，不包含整餐手填份数、另加热量或备注。继续吗？'))return;
@@ -684,30 +695,31 @@ function editor(k,i,m){
   }
  };
  refresh(false);
+ if(group!==undefined||(!m&&!rows().length))switchMode(true);
  return validated;
 }
-function edit(i){
+function edit(i,group){
  const k=chosen,r=record(k),body=i===undefined,m=r.meals[i];
  const future=k>today;
  if(future&&body)return;
- const initial=m?.time??(k===today?hhmm():times[i]);
+ const initial=m?.time??(k===today?hhmm():times[i]||'12:00');
  sheet.innerHTML=`<form id="entry">
- <div class="between"><h2 id="caption">${body?(k===today?'今日感受':'当日感受'):meals[i]+(isFlexMeal(k,i)?' · 放纵餐':future?'搭配':'记录')}</h2><button type="button" id="close">取消</button></div>
- <p class="fine">${md(k)} · 周${week(k)}　${labels[planFor(k).kind]}</p>
+ <div class="between"><h2 id="caption">${body?(k===today?'今日感受':'当日感受'):i===loose?'全天自选':meals[i]+(isFlexMeal(k,i)?' · 放纵餐':future?'搭配':'记录')}</h2><button type="button" id="close">取消</button></div>
+ <p class="fine">${md(k)} · 周${week(k)}　${i===loose?'按餐记过的食物不用再选':labels[planFor(k).kind]}</p>
  ${body?`${options('hunger','今天最饿时的感受',levels,r.hunger)}${options('control','今天吃东西时有停不下来的感觉吗？',['没有','有','不确定'],r.control)}
  <label class="line">体重（斤）<input name="weight" type="number" min="0.1" step="0.1" inputmode="decimal" value="${r.weight||''}" placeholder="选填"></label>
  <label>备注（选填）<textarea name="note" rows="3" placeholder="例如，下午有点饿，提前吃了晚饭" maxlength="200">${escapeText(r.note)}</textarea></label>`:
- `${foodForm(k,i,m)}<div ${future?'hidden':''}><label class="line">用餐时间<input name="time" required type="time" value="${initial}"></label>
+ `${foodForm(k,i,m)}<div ${future?'hidden':''}><label class="line" ${i===loose?'hidden':''}>用餐时间<input name="time" required type="time" value="${initial}"></label>
  <label class="line"><span id="amountTitle">另加热量（大卡）</span><input type="number" inputmode="numeric" min="0" max="99999" step="1" name="other" value="${escapeText(m?.other)}" placeholder="选填"></label>
  <label><span id="foodTitle">其他食物</span><textarea name="food" rows="1" maxlength="160" placeholder="如酱料，热量填在上方">${escapeText(m?.extra??m?.food)}</textarea></label>
- ${m?'<button type="button" class="remove" id="remove">撤销这餐打卡</button>':''}</div></div></div>`}
+ ${m?'<button type="button" class="remove" id="remove">撤销这笔打卡</button>':''}</div></div></div>`}
  <p id="error" role="alert"></p>
  <div class="saveActions">${!body&&!m?'<button type="button" id="menuSave" class="'+(future?'primary':'')+'">只存搭配</button>':''}
  ${future?'':`<button class="primary" type="submit">${!body&&!m?'保存并打卡':'保存'}</button>`}</div>
  ${body?(r.note||r.weight||r.control||r.hunger?'<button id="remove" type="button" class="remove">删除体重和感受</button>':''):''}
  </form>`;
  $('#close').onclick=()=>sheet.close();
- const getData=body?null:editor(k,i,m);
+ const getData=body?null:editor(k,i,m,group);
  if(!body)$('#entry').addEventListener('invalid',e=>{
   if($('#mealList').hidden)$('#viewList').click();
   if(e.target.closest('#hand'))$('#hand').open=true;
@@ -718,7 +730,7 @@ function edit(i){
   if(saveRecord(k,result)){sheet.close();render();say('已更新'+md(k)+'的记录')}
  }
  if($('#remove'))$('#remove').onclick=()=>{
-  if(!confirm(body?'删除这一天的体重与感受？':'撤销这餐并删除餐食详情？'))return;
+  if(!confirm(body?'删除这一天的体重与感受？':'撤销这笔打卡并删除明细？'))return;
   if(body)finish({meals:r.meals});
   else{const copy={...r.meals};delete copy[i];finish({...r,meals:copy})}
  };
@@ -731,7 +743,8 @@ function edit(i){
    if(!fields.note&&!fields.weight&&!fields.hunger&&!fields.control){$('#error').textContent='请至少记录一项。';return}
    finish({...r,...fields});
   }else{
-   if(k===key()&&fields.time>hhmm()){$('#error').textContent='还没到这个时间，请选择实际用餐时间。';return}
+   if(i===loose)delete fields.time;
+   if(i!==loose&&k===key()&&fields.time>hhmm()){$('#error').textContent='还没到这个时间，请选择实际用餐时间。';return}
    const detail=getData();
    if(!detail)return;
    if(!detail.food&&!validNumber(detail.kcal)&&!detail.handShares.some(Number)){
@@ -812,6 +825,7 @@ document.addEventListener('click',e=>{
  else if(shift){
   const d=date(month+'-01');d.setMonth(d.getMonth()+Number(shift));month=key(d).slice(0,7);render();
  }else if(tick!==undefined)toggle(+tick);
+ else if(b.dataset.pick!==undefined)edit(loose,+b.dataset.pick);
  else if(index!==undefined)edit(+index);
  else if(b.id==='todayShares')showShares(today);
  else if(b.id==='servings')showShares(chosen);
