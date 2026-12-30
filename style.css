@@ -290,3 +290,50 @@ time{font-weight:450;font-size:12px;color:var(--muted);margin-left:4px}
 #equalSwap[aria-pressed=true]:before{content:'✓  '}
 #picker{scroll-margin-block:10px}
 .sharePair span{border:0;background:none;box-shadow:none}
+.scheduleTable{margin:10px 0 13px;overflow:hidden;border-radius:15px;border:1px solid var(--line)}
+.scheduleTable div{display:grid;grid-template-columns:1fr .9fr 1.4fr .9fr .9fr;font-size:13px;line-height:2.45;text-align:center}
+.scheduleTable div+div{border-top:1px solid var(--line)}
+.scheduleTable div:first-child{background:#f7f8f3;color:#607369}
+.scheduleTable div:last-child{background:#e9f3e3;font-weight:600;color:var(--green)}
+.mealViews,.saveActions,.groupCount,.stepper,.libraryRow{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.mealViews{background:#f2f3ee;border-radius:14px;padding:3px;margin:10px 0 4px}
+.mealViews button{flex:1;border-radius:11px;min-height:36px;color:#67786e;font-size:14px;font-weight:570}
+.mealViews button[aria-pressed=true]{background:white;color:var(--green);box-shadow:0 2px 5px #173c2912}
+.saveActions{gap:10px}
+.saveActions .primary{flex:1}
+.saveActions #menuSave{margin:0;min-height:47px}
+.saveActions #menuSave:not(.primary){width:36%;background:#edf4e9;border-radius:15px}
+.saveActions #menuSave.primary{color:white;font-size:16px}
+.saveActions #menuSave:disabled{opacity:.5}
+.groupTabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:8px 0}
+.groupTabs button{font-size:14px;color:#516c5d;background:#f5f6f1;border-radius:11px;min-height:36px}
+.groupTabs button[aria-pressed=true]{background:var(--green);color:#fff;font-weight:600}
+.groupCount{font-size:13px;color:var(--green);margin:6px 1px 10px}
+.groupCount span{color:var(--muted)}
+.libraryRow{min-height:60px;border-top:1px solid var(--line);padding-inline:6px;gap:2px}
+.libraryRow[data-on=true]{background:#f0f7ed;border-radius:12px;border-color:transparent}
+.libraryRow[data-on=true] b:before{content:'✓ ';color:var(--green)}
+.pickFood{flex:1;min-height:60px;text-align:left;padding:7px 0}
+.pickFood b{font-size:15px}
+.pickFood small{display:block;color:#597061;margin-top:4px;font-size:12px;line-height:1.35}
+.stepper{gap:2px;flex:none}
+.stepper span{min-width:32px;font-size:14px;text-align:center;font-weight:600}
+.stepper button{background:#fff;border:1px solid #d4dfd6;width:34px;height:35px;color:var(--green);border-radius:12px;font-size:18px}
+.stepper button:disabled{opacity:.35}
+#catalogue .guide{margin:12px 2px}
+#pickCustom{margin-bottom:8px}
+#sumRibbon{padding:10px 12px}
+#sumRibbon small{font-size:12px}
+#sumRibbon small+small{border-top:1px solid #cdddca;padding-top:4px}
+@media(max-width:360px){
+ .stepper button{width:30px;height:34px}.stepper span{min-width:26px;font-size:13px}
+ .libraryRow{padding-inline:3px}.pickFood small{font-size:11px}
+ .servingGrid strong{font-size:15px}.servingGrid>span{font-size:10px}
+ #sumRibbon small{font-size:11px}
+}
+@media(max-height:670px){
+ .mealViews{margin:4px 0}.mealViews button{min-height:32px}
+ #entry:has(#items) .fine{font-size:11px;margin-bottom:4px}
+ #sumRibbon{padding:6px 9px}.groupTabs{gap:4px;padding:4px 0}
+ .groupTabs button{min-height:32px}
+}
