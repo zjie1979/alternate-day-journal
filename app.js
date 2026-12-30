@@ -24,7 +24,7 @@ const alternatives=[
 // [example edible grams, estimated kcal per 100 g, weighing basis].
 // Health Canada nutrient tables, with local equivalents described under 计划.
 const nutrition=new Map(Object.entries({
- 水煮蛋:[50,156,'去壳约 1 个'],鸡蛋:[50,156,'按水煮去壳约 1 个'],
+ 水煮蛋:[50,156,'去壳'],鸡蛋:[50,156,'水煮去壳'],
  虾仁:[150,100,'蒸煮去壳熟重'],牛排:[120,227,'烤牛里脊熟重'],豆腐:[120,126,'北豆腐，沥水'],
  鸡胸肉:[120,159,'去皮烤熟'],鱼肉:[150,105,'按熟鳕鱼净肉'],
  全麦面包:[80,246,'成品净重'],包子:[100,250,'按普通肉包估算'],玉米:[220,94,'熟甜玉米粒，去芯'],
@@ -34,6 +34,99 @@ const nutrition=new Map(Object.entries({
  蔬菜:[200,35,'按水煮西兰花'],西兰花:[200,35,'水煮沥干'],生菜:[150,15,'生重'],番茄:[180,18,'生重'],黄瓜:[150,11,'去皮生重'],
  食用油:[5,900,'实际吃下的油量']
 }));
+// The examples are a reference only. The exchange weights below approximate
+// edible portions in this app's existing weighing conventions.
+const groups=['主食','豆鱼蛋肉','蔬菜','水果','乳品','油脂'];
+const refs=[7,6,3,3];
+const units=new Map(Object.entries({
+ 米饭:[0,50],全麦面包:[0,30],玉米:[0,85],红薯:[0,55],土豆:[0,90],燕麦:[0,125],
+ 水煮蛋:[1,50],鸡蛋:[1,50],豆腐:[1,80],豆浆:[1,260],牛排:[1,30],鸡胸肉:[1,25],虾仁:[1,30],鱼肉:[1,30],
+ 蔬菜:[2,100],西兰花:[2,100],番茄:[2,100],黄瓜:[2,100],生菜:[2,100],
+ 苹果:[3,120],橙子:[3,130],香蕉:[3,70],蓝莓:[3,100],
+ 牛奶:[4,240],酸奶:[4,210],无糖酸奶:[4,210],食用油:[5,5]
+}));
+const emptyShares=()=>groups.map(()=>0);
+const pretty=n=>String(Math.round((n+Number.EPSILON)*100)/100);
+function unitOf(x){
+ if(Number.isInteger(x.group)&&groups[x.group]&&+x.unit>0)return [x.group,+x.unit];
+ return units.get(x.name);
+}
+function sharesOf(m){
+ const amounts=emptyShares();
+ let unknown=false;
+ if(!m)return {amounts,unknown};
+ const manual=m.handShares?.some(n=>+n>0);
+ if(manual){
+  groups.forEach((_,j)=>amounts[j]=Number(m.handShares[j])||0);
+  return {amounts,unknown};
+ }
+ for(const j of m.selected||[]){
+  const x=m.portions?.[j];
+  if(!x||!(+x.grams>0)){unknown=true;continue}
+  if(x.name==='包子'&&!unitOf(x)){
+   // A mixed-food example: one 100 g meat bun, including filling.
+   amounts[0]+=x.grams/50;amounts[1]+=x.grams/100;continue;
+  }
+  const unit=unitOf(x);
+  if(unit)amounts[unit[0]]+=x.grams/unit[1];
+  else unknown=true;
+ }
+ if(!m.selected?.length||m.extra||+m.other>0)unknown=true;
+ return {amounts,unknown};
+}
+function shareText(m){
+ const {amounts,unknown}=sharesOf(m);
+ const parts=groups.flatMap((g,j)=>amounts[j]?[g+' '+pretty(amounts[j])+' 份']:[]);
+ if(unknown)parts.push('有未折算项');
+ return parts.join(' · ');
+}
+function shareDay(k){
+ const amounts=emptyShares(),uncounted=[];
+ for(const i of order){
+  const m=record(k).meals[i];
+  if(!m)continue;
+  const s=sharesOf(m);
+  if(s.unknown)uncounted.push(meals[i]);
+  s.amounts.forEach((n,j)=>amounts[j]+=n);
+ }
+ return {amounts,uncounted};
+}
+function shareCard(k){
+ const {amounts,uncounted}=shareDay(k);
+ return `<button id="servings" class="card" aria-label="养瘦份数明细与换算">
+ <span class="servingGrid">${refs.map((ref,j)=>`<span><small>${groups[j]}</small><strong>${pretty(amounts[j])}</strong> 份</span>`).join('')}</span>
+ <span class="servingFoot"><span>乳品 ${pretty(amounts[4])} 份　油脂 ${pretty(amounts[5])} 份</span><span>${uncounted.length?'有未折算项 · ':''}份数说明 ${icon('arrow')}</span></span></button>`;
+}
+function showShares(k){
+ const {amounts,uncounted}=shareDay(k);
+ const rows=order.filter(i=>record(k).meals[i]);
+ sheet.innerHTML=`<div class="between"><h2 id="caption">养瘦 · ${md(k)}份数</h2><button id="close">关闭</button></div>
+ <div class="exchange">
+ <p>按食物类别分别累计，份数与克数可以互换。热量仍按实际重量估算。</p>
+ <div class="reference"><b>类别</b><b>已记</b><b>示例</b><b>约 1 份</b>
+ ${groups.map((g,j)=>`<span>${g}</span><strong>${pretty(amounts[j])}</strong><span>${refs[j]??'—'}</span><span>${['熟饭 ¼ 碗','鸡蛋 1 个','生菜 100 克','橙子 1 个','鲜奶 1 杯','油 1 茶匙'][j]}</span>`).join('')}</div>
+ <p>示例来自对《养瘦》的二手报道，指上班族女性的一天。未核对原书完整份量表，仅供对照，无需凑数或限量。</p>
+ ${uncounted.length?'<p class="unmapped">'+uncounted.join('、')+'有未折算项。可点餐名，按整餐手填份数。</p>':''}
+ ${rows.map(i=>`<p><b>${meals[i]}${record(k).meals[i].handShares?.some(Number)?'（手填）':''}</b>　${shareText(record(k).meals[i])}</p>`).join('')}
+ <details><summary>查看每份克数及资料来源</summary>
+ <p>以下按本应用可食重量估算，米饭按一碗 200 克。肉、鱼、虾按熟重近似换算，蔬菜以生重为基准，熟菜按同重粗估。液体按 1 毫升约 1 克。</p>
+ ${groups.map((g,j)=>'<p><b>'+g+'</b>　'+[...units].filter(([,u])=>u[0]===j).map(([n,u])=>n+' '+u[1]+' 克').join('、')+'</p>').join('')}
+ <p>燕麦按煮好的粥计。100 克肉包暂按主食 2 份、肉 1 份估算，特殊馅料可手填。原有轮换与放纵餐是本应用的设置。</p>
+ <a href="https://www.kingstone.com.tw/basic/2014110523128/" target="_blank" rel="noopener noreferrer">《养瘦》目录 · 第 94–97 页</a>
+ <a href="https://health.udn.com/health/story/6032/355012" target="_blank" rel="noopener noreferrer">元气网 · 蔡依林书摘</a>
+ <a href="https://celebritystar.home.blog/2019/12/page/98/" target="_blank" rel="noopener noreferrer">上班族份数示例 · 转载</a>
+ <a href="https://www.hpa.gov.tw/Pages/Detail.aspx?nodeid=543&amp;pid=8382&amp;sid=718" target="_blank" rel="noopener noreferrer">国民健康署 · 食物代换</a>
+ <a href="https://www.osa.nchu.edu.tw/healthcampus/dietary.php" target="_blank" rel="noopener noreferrer">中兴大学 · 分量换算</a>
+ </details></div>`;
+ $('#close').onclick=()=>sheet.close();sheet.showModal();sheet.scrollTop=0;
+}
+function handForm(m){
+ return `<details id="hand" ${m?.handShares?.some(Number)?'open':''}><summary>按整餐手填份数 · 适合外食</summary>
+ <p class="guide">只要填入一项正数，本餐就使用手填份数，空项计 0。热量独立计算。</p>
+ <div>${groups.map((g,j)=>`<label>${g}<input type="number" inputmode="decimal" min="0" max="999" step="any" placeholder="—" value="${escapeText(m?.handShares?.[j]||'')}"></label>`).join('')}</div>
+ <button type="button" id="autoShares">清空并恢复自动换算</button></details>`;
+}
+
 function portion(name){
  const [grams,rate]=nutrition.get(name)||[100,''];
  return {name,grams,rate};
@@ -189,10 +282,11 @@ function day(){
  <div class="eyebrow">${icon('rotate')} ${tag}</div>
  <h2>${labels[p.kind]}</h2><p>${description}</p>${more}
  </section>
- <div class="heading"><h3>${future?'餐食预览':k===today?'今日摄入':md(k)+'摄入'}</h3>${future?'<span>点餐名查看分量</span>':total}</div>
+ <div class="heading"><h3>${future?'餐食预览':k===today?'今日份数':md(k)+'份数'}</h3>${future?'<span>点餐名查看分量</span>':total}</div>
+ ${future?'':shareCard(k)}
  ${flexOptions(k)}
  <section class="card food">${order.map(i=>mealRow(k,i)).join('')}</section>
- ${future?'':'<p class="mealHint">点餐名看克数、换食物 · 右侧圆圈勾选整餐</p>'}
+ ${future?'':'<p class="mealHint">点餐名改份数、换食物 · 右侧圆圈勾选整餐</p>'}
  ${future?'':`<button class="card bodyRow" id="body"><span class="weightIcon">${icon('scale')}</span><span class="text"><b>${k===today?'今日':'当日'}感受${r.weight?' · '+escapeText(r.weight)+' 斤':''}</b><small>${escapeText(feeling||'饥饿感、进食失控感与体重')}</small></span><span>${feeling||r.weight?'编辑':'记录'}${icon('arrow')}</span></button>`}`;
 }
 function weekly(){
@@ -252,6 +346,7 @@ function settings(){
  <p>应用打开时提示，已记录加餐或晚餐就不再提示。</p>
  <button id="export" class="chip">${icon('cal')} 导出每日 16:00 日历提醒</button>
  <p>锁屏提醒需将文件添加到 iPhone 日历一次，并允许日历通知。日历会每天独立提醒，取消请在日历中删除重复日程。</p></section>
+ <section class="card info"><h3>养瘦份数</h3><p>主食、豆鱼蛋肉、蔬菜和水果分别记录。乳品和油脂单列。按食物代换表估算，点食物下方可调整每份克数。</p><button type="button" id="todayShares" class="chip">查看今天的份数和换算依据 ${icon('arrow')}</button></section>
  <section class="card info"><h3>热量怎么算</h3><p>每项按实际克数 × 每 100 克大卡 ÷ 100，四舍五入到整数后相加。仅计勾选项和另填的热量。带 * 表示有漏项。</p>
  <p>分量仅作记录示例，可按实际调整。食物以可食部分称重，油、酱料另计。包装标注千焦时，除以 4.184 换成大卡。</p>
  <p>通用蔬菜按水煮西兰花、鱼肉按熟鳕鱼、包子按普通肉包约 250 大卡 / 100 克估算。品牌和做法不同，可点食物下方的每百克热量修改。</p>
@@ -282,14 +377,16 @@ function options(name,title,list,current){
  return `<fieldset class="mood"><legend>${title}</legend><div class="choices">${list.map(x=>`<label><input type="radio" name="${name}" value="${x}" ${current===x?'checked':''}><span>${x}</span></label>`).join('')}</div></fieldset>`;
 }
 function ingredient(x,j,checked){
- const name=escapeText(x.name);
+ const name=escapeText(x.name),unit=unitOf(x);
  return `<div class="ingredient">
  <label><input type="checkbox" aria-label="已吃${name}" ${checked?'checked':''}><span>${icon('check')}</span></label>
  <div class="portion">
  <div class="pTop"><b>${name}</b><output></output><button type="button" data-swap="${j}">替换</button></div>
- <div class="amount"><input type="number" inputmode="decimal" class="grams" aria-label="${name}克数" min="0.1" max="99999" step="any" value="${escapeText(x.grams)}"> 克
- <button type="button" class="rateEdit" aria-expanded="false"></button></div>
+ <div class="amount"><span class="sharePair"><input type="number" inputmode="decimal" class="qty" min="0.001" step="any" aria-label="${name}份数"> 份 <span>≈</span></span><input type="number" inputmode="decimal" class="grams" aria-label="${name}克数" min="0.1" max="99999" step="any" value="${escapeText(x.grams)}"> 克<span class="groupPill"></span></div>
+ <div class="basisRow"><button type="button" class="rateEdit" aria-expanded="false"></button></div>
  <div class="customize" hidden><label>食物名称<input type="text" maxlength="30" value="${name}"></label>
+ <label>食物类别<select class="group"><option value="">${x.name==='包子'?'混合估算':'未分类'}</option>${groups.map((g,n)=>`<option value="${n}" ${unit?.[0]===n?'selected':''}>${g}</option>`).join('')}</select></label>
+ <label>每份克数<input type="number" inputmode="decimal" min="0.1" max="9999" step="any" class="unit" value="${unit?.[1]??''}" placeholder="选填"></label>
  <label>大卡 / 100 克<input type="number" inputmode="decimal" class="rate" min="0" max="1000" step="any" placeholder="请填写" value="${escapeText(x.rate)}"></label></div>
  </div></div>`;
 }
@@ -301,7 +398,7 @@ function foodForm(k,i,m){
  <div id="items">${parts.map((x,j)=>ingredient(x,j,m?.selected?.includes(j))).join('')}</div>
  <div class="tools"><button type="button" id="addFood">＋ 食物</button><button type="button" id="addOil">＋ 食用油</button>
  ${!m?'<button type="button" id="menuSave">只存搭配</button>':''}</div>
- <p class="guide">分量可改，点每百克热量可按包装修正。油和酱料另计。</p>`;
+ ${handForm(m)}<p class="guide">份数和克数联动。点下划线修改换算，油和酱料另计。</p>`;
 }
 function editor(k,i,m){
  const form=$('#entry'),all=$('#all'),other=form.elements.other,extra=form.elements.food;
@@ -309,14 +406,19 @@ function editor(k,i,m){
  let legacy=m&&!m.portions&&validNumber(m.kcal)?m.kcal:m?.manualTotal;
  const rows=()=>Array.from(sheet.querySelectorAll('.ingredient'));
  const box=row=>row.querySelector('[type=checkbox]');
- const part=row=>({name:row.querySelector('[type=text]').value.trim(),grams:row.querySelector('.grams').value,rate:row.querySelector('.rate').value});
+ const part=row=>{
+  const g=row.querySelector('.group').value,u=row.querySelector('.unit').value;
+  return {name:row.querySelector('[type=text]').value.trim(),grams:row.querySelector('.grams').value,
+   rate:row.querySelector('.rate').value,...(g!==''&&+u>0?{group:+g,unit:+u}:{})};
+ };
  function snapshot(){
   const portions=rows().map(part),selected=rows().flatMap((r,j)=>box(r).checked?[j]:[]);
   const items=portions.map(x=>x.name),note=extra.value.trim();
   const totals=validNumber(legacy)?{kcal:String(legacy),manualTotal:String(legacy),missing:0}:addFoods(portions,selected,note,other.value);
-  return {...totals,items,portions,selected,other:other.value,extra:note,food:[...selected.map(j=>items[j]),note].filter(Boolean).join('、')};
+  const handShares=Array.from(sheet.querySelectorAll('#hand input'),el=>+el.value||0);
+  return {...totals,items,portions,selected,handShares,other:other.value,extra:note,food:[...selected.map(j=>items[j]),note].filter(Boolean).join('、')};
  }
- function refresh(changed=true){
+ function refresh(changed=true,typing=null){
   if(changed)legacy=undefined;
   const data=snapshot();
   all.parentElement.hidden=!data.items.length;
@@ -331,7 +433,14 @@ function editor(k,i,m){
    row.querySelector('b').textContent=x.name||'自填食物';
    row.querySelector('output').textContent=v===null?'待补充':v+' 大卡';
    row.querySelector('.grams').setAttribute('aria-label',x.name+'克数');
-   row.querySelector('.rateEdit').textContent=(nutrition.get(x.name)?.[2]||'按包装')+' · '+(x.rate===''?'填热量':x.rate+' 大卡/100克');
+   const unit=unitOf(x),qty=row.querySelector('.qty');
+   qty.disabled=!unit;
+   row.querySelector('.sharePair').hidden=!unit;
+   qty.setAttribute('aria-label',x.name+'份数');
+   if(typing!==qty)qty.value=unit&&+x.grams>0?pretty(+x.grams/unit[1]):'';
+   row.querySelector('.groupPill').textContent=unit?groups[unit[0]]:x.name==='包子'?'混合':'未分类';
+   const basis=unit?'1 份约 '+unit[1]+' 克':x.name==='包子'?'约主食 '+pretty(x.grams/50)+' 份、肉 '+pretty(x.grams/100)+' 份':'设置份量';
+   row.querySelector('.rateEdit').textContent=basis+' · '+(nutrition.get(x.name)?.[2]||'按包装')+' · '+(x.rate===''?'填热量':x.rate+' 大卡/100克');
    box(row).setAttribute('aria-label','已吃'+x.name);
    row.classList.toggle('selected',box(row).checked);
   });
@@ -339,6 +448,12 @@ function editor(k,i,m){
   $('#sumRibbon').innerHTML=`<div>本餐 <b>${n}</b> 大卡</div><div>${k===today?'今日':'当日'} <b>${before.sum+n}</b> 大卡</div>`+
    (validNumber(legacy)?'<small>沿用原手填总量，修改勾选或食物后按明细重算。</small>':
     (data.missing||before.missing?'<small>有热量未填，仅合计已知部分。</small>':''));
+  const manual=data.handShares.some(Number);
+  if(manual||data.selected.length){
+   const line=document.createElement('small');
+   line.textContent=(manual?'整餐手填 · ':'本餐 · ')+shareText(data);
+   $('#sumRibbon').append(line);
+  }
   $('#error').textContent='';
  }
  function expand(row,open){
@@ -352,10 +467,27 @@ function editor(k,i,m){
   const x=part(row),j=rows().indexOf(row);
   const group=alternatives.find(a=>a.includes(x.name))||['鸡蛋','米饭','牛奶','蔬菜','苹果'];
   const panel=document.createElement('div');panel.id='picker';
-  for(const name of [...group.filter(n=>n!==x.name),'自填']){
+  const source=unitOf(x);
+  const canMatch=source&&+x.grams>0&&group.some(n=>n!==x.name&&units.get(n)?.[0]===source[0]);
+  let equal=canMatch&&!validNumber(legacy);
+  const choices=document.createElement('div');choices.className='swapList';
+  if(canMatch){
+   const mode=document.createElement('button');mode.id='equalSwap';mode.type='button';
+   mode.textContent='同类等份替换 · '+pretty(x.grams/source[1])+' 份';
+   mode.onclick=()=>{equal=!equal;updateChoices()};
+   panel.append(mode);
+  }
+  panel.append(choices);
+  function updateChoices(){
+   choices.replaceChildren();
+   panel.querySelector('#equalSwap')?.setAttribute('aria-pressed',String(!!equal));
+   for(const name of [...group.filter(n=>n!==x.name),'自填']){
    const c=document.createElement('button');c.type='button';
    const p=portion(name);
-   c.textContent=name==='自填'?name:name+' '+p.grams+'克 · '+energy(p)+'大卡';
+   const dest=unitOf(p);
+   if(equal&&dest&&dest[0]===source[0])p.grams=Number(pretty(x.grams*dest[1]/source[1]));
+   const desc=dest?' · '+pretty(p.grams/dest[1])+'份':'';
+   c.textContent=name==='自填'?name:name+desc+' · '+p.grams+'克 · '+energy(p)+'大卡';
    c.onclick=()=>{
     panel.remove();
     if(name==='自填'){
@@ -365,20 +497,31 @@ function editor(k,i,m){
      refresh();
     }
    };
-   panel.append(c);
+   choices.append(c);
+   }
   }
+  updateChoices();
   row.after(panel);panel.scrollIntoView({block:'nearest'});
  }
  form.addEventListener('input',e=>{
   if(e.target.name==='time')return;
   const row=e.target.closest('.ingredient');
+  if(row)$('#picker')?.remove();
   if(row&&e.target.type==='text'){
    const x=portion(e.target.value.trim());
    row.querySelector('.rate').value=x.rate;
+   const u=unitOf(x);
+   row.querySelector('.group').value=u?.[0]??'';
+   row.querySelector('.unit').value=u?.[1]??'';
    if(nutrition.has(x.name))row.querySelector('.grams').value=x.grams;
   }
-  refresh();
+  if(row&&e.target.classList.contains('qty')){
+   const unit=unitOf(part(row));
+   if(unit)row.querySelector('.grams').value=e.target.value?pretty(+e.target.value*unit[1]):'';
+  }
+  refresh(!e.target.closest('#hand')&&!e.target.matches('.unit,.group'),e.target);
  });
+ $('#autoShares').onclick=()=>{sheet.querySelectorAll('#hand input').forEach(el=>el.value='');refresh(false)};
  $('#items').onclick=e=>{
   const b=e.target.closest('button'),row=b?.closest('.ingredient');
   if(!row)return;
@@ -399,6 +542,11 @@ function editor(k,i,m){
   const data=snapshot();
   for(const [j,x] of data.portions.entries()){
    if(!x.name&&!data.selected.includes(j))continue;
+   const rowUnit=rows()[j].querySelector('.unit'),rowGroup=rows()[j].querySelector('.group');
+   if((rowGroup.value!=='')!==(rowUnit.value!=='')||(units.has(x.name)&&rowGroup.value==='')){
+    expand(rows()[j],true);rows()[j].scrollIntoView({block:'center'});
+    $('#error').textContent='请同时填写食物类别和每份克数。';return;
+   }
    if(!x.name||((plan||data.selected.includes(j))&&!validNumber(legacy)&&energy(x)===null)){
     const row=rows()[j];expand(row,true);row.scrollIntoView({block:'center'});
     $('#error').textContent='请补全食物名称、克数和每百克热量。';return;
@@ -429,7 +577,7 @@ function editor(k,i,m){
 function previewMeal(k,i){
  const parts=portionsFor(k,i);
  sheet.innerHTML=`<div class="between"><h2 id="caption">${md(k)} · ${meals[i]}${isFlexMeal(k,i)?'放纵餐':''}</h2><button id="close">关闭</button></div>
- ${parts.map(x=>`<div class="line">${escapeText(x.name)} · ${escapeText(x.grams)} 克<b>${energy(x)??'—'} 大卡</b></div>`).join('')||'<p>自选餐食</p>'}
+ ${parts.map(x=>`<div class="line">${escapeText(x.name)} · ${escapeText(x.grams)} 克${unitOf(x)?' · '+pretty(x.grams/unitOf(x)[1])+' 份':''}<b>${energy(x)??'—'} 大卡</b></div>`).join('')||'<p>自选餐食</p>'}
  <p class="fine">${isFlexMeal(k,i)?'当日可自选食物并记录这一餐。':'以上为参考分量，当天可修改和打卡。'}</p>`;
  $('#close').onclick=()=>sheet.close();sheet.showModal();
 }
@@ -454,6 +602,7 @@ function edit(i){
  $('#close').onclick=()=>sheet.close();
  const getData=body?null:editor(k,i,m);
  if(!body)$('#entry').addEventListener('invalid',e=>{
+  if(e.target.closest('#hand'))$('#hand').open=true;
   const row=e.target.closest('.ingredient');
   if(row)row.querySelector('.customize').hidden=false;
  },true);
@@ -476,7 +625,7 @@ function edit(i){
    if(k===key()&&fields.time>hhmm()){$('#error').textContent='还没到这个时间，请选择实际用餐时间。';return}
    const detail=getData();
    if(!detail)return;
-   if(!detail.food&&!validNumber(detail.kcal)){
+   if(!detail.food&&!validNumber(detail.kcal)&&!detail.handShares.some(Number)){
     if(m){$('#remove').click();return}
     $('#error').textContent='请勾选食物或填写其他食物。取消记录请点撤销。';return;
    }
@@ -490,7 +639,7 @@ function toggle(i){
  const k=chosen,r=record(k),data={...r.meals};
  if(k>today)return;
  if(data[i]){
-  if((data[i].food||data[i].kcal!=='')&&!confirm('这餐有详细记录，确定一起撤销吗？'))return;
+  if((data[i].food||data[i].kcal!==''||data[i].handShares?.some(Number))&&!confirm('这餐有详细记录，确定一起撤销吗？'))return;
   delete data[i];
  }else{
   if(k<today){edit(i);return}
@@ -555,6 +704,8 @@ document.addEventListener('click',e=>{
   const d=date(month+'-01');d.setMonth(d.getMonth()+Number(shift));month=key(d).slice(0,7);render();
  }else if(tick!==undefined)toggle(+tick);
  else if(index!==undefined)edit(+index);
+ else if(b.id==='todayShares')showShares(today);
+ else if(b.id==='servings')showShares(chosen);
  else if(b.id==='body')edit();
  else if(b.id==='exception'){
   const exceptions={...state.exceptions};
